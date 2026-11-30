@@ -775,6 +775,62 @@ export default function StsPage() {
     doPrint(allHtml, `Cetak Masal Rapor STS Kelas ${kelas}`);
   };
 
+  const handleDownloadExcelReview = (gradeRecord: any) => {
+    const rows = Array.isArray(gradeRecord?.data_nilai) ? gradeRecord.data_nilai : [];
+    if (rows.length === 0) {
+      Swal.fire('Info', 'Tidak ada data nilai siswa untuk diunduh.', 'info');
+      return;
+    }
+
+    const allKeysSet = new Set<string>();
+    rows.forEach((n: any) => {
+      if (n && typeof n === 'object') {
+        Object.keys(n).forEach(k => allKeysSet.add(k));
+      }
+    });
+    const keys = Array.from(allKeysSet);
+    const noKey = keys.find(k => k.trim().toLowerCase() === 'no' || k.trim().toLowerCase() === 'nomor');
+    const nisnKey = keys.find(k => k.trim().toLowerCase() === 'nisn');
+    const nameKey = keys.find(k => k.trim().toLowerCase().includes('nama'));
+    const gradeCols = keys.filter(k => k !== noKey && k !== nisnKey && k !== nameKey);
+
+    const mapelLabel = gradeRecord.mata_pelajaran || 'Mapel';
+    const kelasLabel = gradeRecord.kelas || kelas || '';
+    const semLabel = gradeRecord.semester || semester || '';
+    const taLabel = gradeRecord.tahun_ajaran || tahunAjaran || '';
+    const jenisLabel = gradeRecord.source === 'PK' ? 'PROGRAM KHUSUS' : 'STS';
+
+    const aoa: any[][] = [
+      [`DATA NILAI ${jenisLabel} - ${mapelLabel}`],
+      [`Kelas: ${kelasLabel} | Semester: ${semLabel} | Tahun Ajaran: ${taLabel}`],
+      [],
+      ['No', 'NISN', 'Nama Siswa', ...gradeCols],
+      ...rows.map((n: any, idx: number) => [
+        noKey ? (n[noKey] ?? idx + 1) : idx + 1,
+        nisnKey ? String(n[nisnKey] ?? '') : '',
+        nameKey ? (n[nameKey] ?? '') : '',
+        ...gradeCols.map(col => n[col] ?? ''),
+      ]),
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 16 },
+      { wch: 36 },
+      ...gradeCols.map(c => ({ wch: Math.max(String(c).length + 4, 14) })),
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const safeSheet = String(mapelLabel).replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Nilai';
+    XLSX.utils.book_append_sheet(wb, ws, safeSheet);
+
+    const safeFileMapel = String(mapelLabel).replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_');
+    const safeFileKelas = String(kelasLabel).replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_');
+    const fileName = `Nilai_${gradeRecord.source === 'PK' ? 'PK' : 'STS'}_${safeFileMapel}_${safeFileKelas}_${semLabel}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+  };
+
 
 
 
@@ -1021,7 +1077,7 @@ export default function StsPage() {
                   <th style={{textAlign: 'left'}}>Mata Pelajaran</th>
                   <th>Jumlah Siswa Dinilai</th>
                   <th style={{textAlign: 'left'}}>Terakhir Diperbarui</th>
-                  <th style={{width: '120px'}}>Aksi</th>
+                  <th style={{width: '210px'}}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -1051,6 +1107,14 @@ export default function StsPage() {
                             onClick={() => { setViewingGrade(d); setEditingGradeId(null); }}
                           >
                             <i className="fas fa-eye"></i> Lihat
+                          </button>
+                          <button
+                            className={styles.btnPrimary}
+                            style={{ padding: '6px 12px', fontSize: '0.85rem', background: '#16a34a' }}
+                            onClick={() => handleDownloadExcelReview(d)}
+                            title={`Download Excel Nilai ${d.mata_pelajaran}`}
+                          >
+                            <i className="fas fa-file-excel"></i>
                           </button>
                           {d.source !== 'PK' && (
                             <>
