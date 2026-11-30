@@ -39,6 +39,9 @@ export default function PersuratanPage() {
   
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [filterStartDate, setFilterStartDate] = useState('');
+  const [filterEndDate, setFilterEndDate] = useState('');
+  const [filterRiwayatDate, setFilterRiwayatDate] = useState('');
   const [error, setError] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -669,19 +672,112 @@ export default function PersuratanPage() {
     XLSX.writeFile(workbook, `Data_Persuratan_${activeTab}_${new Date().getTime()}.xlsx`);
   };
 
-  // Filter Data
-  const filteredKeluar = dataKeluar.filter(s => 
-    s.namaSurat.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    s.yangDitugaskan.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.noSurat.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.topik.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (s.pj || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  // Normalisasi berbagai format tanggal surat (YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, "30 November 2026") -> YYYY-MM-DD
+  const normalizeDateToIso = (raw?: string): string => {
+    const str = String(raw || '').trim();
+    if (!str) return '';
 
-  const filteredMasuk = dataMasuk.filter(s => 
-    s.namaSurat.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    s.pengirim.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+    // 1. YYYY-MM-DD atau YYYY/MM/DD (dengan/tanpa waktu)
+    const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (isoMatch) {
+      return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+    }
+
+    // 2. DD/MM/YYYY atau DD-MM-YYYY (dengan/tanpa waktu, misal "07/04/2026" atau "30/11/2026, 09.15.00")
+    const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (dmyMatch) {
+      return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+    }
+
+    // 3. Format teks Indonesia: "30 November 2026"
+    const bulanMap: Record<string, string> = {
+      januari: '01', jan: '01',
+      februari: '02', feb: '02',
+      maret: '03', mar: '03',
+      april: '04', apr: '04',
+      mei: '05',
+      juni: '06', jun: '06',
+      juli: '07', jul: '07',
+      agustus: '08', agu: '08', agt: '08',
+      september: '09', sep: '09',
+      oktober: '10', okt: '10',
+      november: '11', nov: '11',
+      desember: '12', des: '12',
+    };
+    const indoMatch = str.toLowerCase().match(/(\d{1,2})\s+([a-z]+)\s+(\d{4})/);
+    if (indoMatch && bulanMap[indoMatch[2]]) {
+      return `${indoMatch[3]}-${bulanMap[indoMatch[2]]}-${indoMatch[1].padStart(2, '0')}`;
+    }
+
+    return '';
+  };
+
+  const isDateFilterActive = Boolean(filterStartDate || filterEndDate);
+
+  const matchesDateRange = (rawDate?: string): boolean => {
+    if (!filterStartDate && !filterEndDate) return true;
+    const iso = normalizeDateToIso(rawDate);
+    if (!iso) return false;
+    if (filterStartDate && iso < filterStartDate) return false;
+    if (filterEndDate && iso > filterEndDate) return false;
+    return true;
+  };
+
+  const toLocalIsoDate = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const applyDatePreset = (preset: 'today' | 'month' | 'year' | 'clear') => {
+    const now = new Date();
+    if (preset === 'clear') {
+      setFilterStartDate('');
+      setFilterEndDate('');
+      return;
+    }
+    if (preset === 'today') {
+      const todayIso = toLocalIsoDate(now);
+      setFilterStartDate(todayIso);
+      setFilterEndDate(todayIso);
+      return;
+    }
+    if (preset === 'month') {
+      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+      const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      setFilterStartDate(toLocalIsoDate(firstDay));
+      setFilterEndDate(toLocalIsoDate(lastDay));
+      return;
+    }
+    if (preset === 'year') {
+      const firstDay = new Date(now.getFullYear(), 0, 1);
+      const lastDay = new Date(now.getFullYear(), 11, 31);
+      setFilterStartDate(toLocalIsoDate(firstDay));
+      setFilterEndDate(toLocalIsoDate(lastDay));
+    }
+  };
+
+  // Filter Data
+  const qSearch = searchTerm.toLowerCase();
+  const filteredKeluar = dataKeluar.filter(s => {
+    const matchText =
+      (s.namaSurat || '').toLowerCase().includes(qSearch) ||
+      (s.yangDitugaskan || '').toLowerCase().includes(qSearch) ||
+      (s.noSurat || '').toLowerCase().includes(qSearch) ||
+      (s.topik || '').toLowerCase().includes(qSearch) ||
+      (s.pj || '').toLowerCase().includes(qSearch) ||
+      (s.tanggal || '').toLowerCase().includes(qSearch);
+    return matchText && matchesDateRange(s.tanggal);
+  });
+
+  const filteredMasuk = dataMasuk.filter(s => {
+    const matchText =
+      (s.namaSurat || '').toLowerCase().includes(qSearch) ||
+      (s.pengirim || '').toLowerCase().includes(qSearch) ||
+      (s.tanggal || '').toLowerCase().includes(qSearch);
+    return matchText && matchesDateRange(s.tanggal);
+  });
 
   const filteredTagihan = filteredKeluar.filter(s => !s.fileScan);
 
@@ -769,10 +865,10 @@ export default function PersuratanPage() {
   });
   const topGuru = Object.entries(guruCounts).sort((a, b) => b[1] - a[1]);
 
-  // Reset page when switching tabs or searching
+  // Reset page when switching tabs, searching, or filtering date
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, activeTab]);
+  }, [searchTerm, activeTab, filterStartDate, filterEndDate]);
 
   return (
     <div className={styles.container}>
@@ -1378,9 +1474,161 @@ export default function PersuratanPage() {
         </div>
         </div>
 
+        {/* Filter Tanggal Bar (Surat Keluar, Surat Masuk, Tagihan Arsip, Delegasi Tugas) */}
+        {!loading && !error && activeTab !== 'generate' && (
+          <div style={{ padding: '0 24px' }}>
+            <div
+              style={{
+                background: 'white',
+                borderRadius: '12px',
+                padding: '12px 16px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+                border: isDateFilterActive ? '1.5px solid #0ea5e9' : '1px solid #e2e8f0',
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#334155', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <i className="fas fa-calendar-alt" style={{ color: '#0284c7' }}></i>
+                  Filter Tanggal:
+                </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <input
+                    type="date"
+                    aria-label="Tanggal Mulai"
+                    value={filterStartDate}
+                    onChange={(e) => setFilterStartDate(e.target.value)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.83rem',
+                      color: '#1e293b',
+                      background: filterStartDate ? '#f0f9ff' : '#f8fafc',
+                      fontWeight: filterStartDate ? 600 : 400,
+                      outline: 'none',
+                    }}
+                  />
+                  <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>s/d</span>
+                  <input
+                    type="date"
+                    aria-label="Tanggal Akhir"
+                    value={filterEndDate}
+                    min={filterStartDate || undefined}
+                    onChange={(e) => setFilterEndDate(e.target.value)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '0.83rem',
+                      color: '#1e293b',
+                      background: filterEndDate ? '#f0f9ff' : '#f8fafc',
+                      fontWeight: filterEndDate ? 600 : 400,
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => applyDatePreset('today')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#334155',
+                      fontSize: '0.76rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Hari Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyDatePreset('month')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#334155',
+                      fontSize: '0.76rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Bulan Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyDatePreset('year')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#334155',
+                      fontSize: '0.76rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Tahun Ini
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {isDateFilterActive && (
+                  <>
+                    <span
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: '#0369a1',
+                        background: '#e0f2fe',
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      {activeDataLength} data cocok
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyDatePreset('clear')}
+                      style={{
+                        padding: '5px 11px',
+                        borderRadius: '8px',
+                        border: '1px solid #fecaca',
+                        background: '#fee2e2',
+                        color: '#dc2626',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                      }}
+                    >
+                      <i className="fas fa-times"></i> Reset Tanggal
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Dashboard Analytics for Surat Keluar */}
         {!loading && !error && activeTab === 'keluar' && (
-          <div style={{ padding: '20px 24px 10px 24px' }}>
+          <div style={{ padding: '4px 24px 0 24px' }}>
             <div style={{ 
               background: 'white', 
               borderRadius: '12px', 
@@ -1397,8 +1645,13 @@ export default function PersuratanPage() {
                   <i className="fas fa-envelope"></i>
                 </div>
                 <div className={styles.statInfo}>
-                  <span className={styles.statLabel}>TOTAL SURAT KELUAR</span>
-                  <span className={styles.statValue}>{totalKeluar}</span>
+                  <span className={styles.statLabel}>{isDateFilterActive ? 'SURAT KELUAR (TERFILTER)' : 'TOTAL SURAT KELUAR'}</span>
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    <span className={styles.statValue}>{isDateFilterActive ? filteredKeluar.length : totalKeluar}</span>
+                    {isDateFilterActive && (
+                      <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Dari total {totalKeluar} surat keluar</span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1407,9 +1660,9 @@ export default function PersuratanPage() {
                   <i className="fas fa-exclamation-triangle"></i>
                 </div>
                 <div className={styles.statInfo}>
-                  <span className={styles.statLabel}>BELUM DIARSIPKAN</span>
+                  <span className={styles.statLabel}>{isDateFilterActive ? 'BELUM DIARSIPKAN (TERFILTER)' : 'BELUM DIARSIPKAN'}</span>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span className={styles.statValue} style={{ color: '#ef4444' }}>{totalBelumArsipKeluar}</span>
+                    <span className={styles.statValue} style={{ color: '#ef4444' }}>{isDateFilterActive ? filteredTagihan.length : totalBelumArsipKeluar}</span>
                     <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Menunggu upload scan/PDF</span>
                   </div>
                 </div>
@@ -1453,17 +1706,25 @@ export default function PersuratanPage() {
                     </div>
                   ) : (() => {
                     const q = searchRiwayat.toLowerCase().trim();
-                    const filtered = q ? riwayatCetak.filter(r =>
-                      (r.nomor || '').toLowerCase().includes(q) ||
-                      (r.jenis || '').toLowerCase().includes(q) ||
-                      (r.siswa?.nama || '').toLowerCase().includes(q) ||
-                      (r.guruTugas || []).some((g: any) => (g.guru?.nama || '').toLowerCase().includes(q))
-                    ) : riwayatCetak;
+                    const filtered = riwayatCetak.filter(r => {
+                      const matchText = !q ||
+                        (r.nomor || '').toLowerCase().includes(q) ||
+                        (r.jenis || '').toLowerCase().includes(q) ||
+                        (r.siswa?.nama || '').toLowerCase().includes(q) ||
+                        (r.guruTugas || []).some((g: any) => (g.guru?.nama || '').toLowerCase().includes(q));
+                      if (!matchText) return false;
+                      if (filterRiwayatDate) {
+                        const isoSurat = normalizeDateToIso(r.tanggal);
+                        const isoCetak = normalizeDateToIso(r.tglCetak);
+                        return isoSurat === filterRiwayatDate || isoCetak === filterRiwayatDate;
+                      }
+                      return true;
+                    });
                     return (
                       <>
-                        {/* Search Filter */}
-                        <div style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', background: 'white' }}>
-                          <div style={{ position: 'relative' }}>
+                        {/* Search & Date Filter */}
+                        <div style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', background: 'white', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <div style={{ position: 'relative', flex: 1, minWidth: '200px' }}>
                             <i className="fas fa-search" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', fontSize: '0.8rem' }}></i>
                             <input
                               type="text"
@@ -1479,6 +1740,29 @@ export default function PersuratanPage() {
                               onBlur={(e) => e.currentTarget.style.borderColor = '#e2e8f0'}
                             />
                           </div>
+                          <input
+                            type="date"
+                            aria-label="Filter Tanggal Riwayat Cetak"
+                            value={filterRiwayatDate}
+                            onChange={(e) => setFilterRiwayatDate(e.target.value)}
+                            style={{
+                              padding: '7px 10px', border: '1px solid #e2e8f0', borderRadius: '8px',
+                              fontSize: '0.82rem', background: filterRiwayatDate ? '#f5f3ff' : '#f8fafc',
+                              color: '#334155', outline: 'none'
+                            }}
+                          />
+                          {filterRiwayatDate && (
+                            <button
+                              type="button"
+                              onClick={() => setFilterRiwayatDate('')}
+                              style={{
+                                padding: '7px 10px', border: '1px solid #fecaca', borderRadius: '8px',
+                                background: '#fee2e2', color: '#dc2626', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer'
+                              }}
+                            >
+                              Reset
+                            </button>
+                          )}
                         </div>
                         {filtered.length === 0 ? (
                           <div style={{ padding: '20px', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
