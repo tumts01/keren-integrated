@@ -6,6 +6,7 @@ import JurnalMgmpTab from '@/components/JurnalMgmpTab';
 import PenelitianMahasiswaTab from '@/components/PenelitianMahasiswaTab';
 import LaporanDiklatTab from '@/components/LaporanDiklatTab';
 import InlineLoading from '@/components/InlineLoading';
+import ModalBuatNotulen from './components/ModalBuatNotulen';
 
 const compressImage = async (file: File): Promise<File> => {
   if (!file.type.startsWith('image/')) return file;
@@ -133,26 +134,11 @@ export default function JurnalKegiatanPage() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [step, setStep] = useState(1);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadTarget, setUploadTarget] = useState<any>(null);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
-
-  const [formData, setFormData] = useState({
-    tanggal: new Date().toISOString().split('T')[0],
-    waktu: '',
-    tempatRapat: '',
-    agendaRapat: '',
-    pimpinanRapat: '',
-    notulis: '',
-    hasilNotulen: '',
-    dokumentasi: ''
-  });
-
-  const [selectedPeserta, setSelectedPeserta] = useState<string[]>([]);
-  const [selectAllPeserta, setSelectAllPeserta] = useState(false);
-  const [searchPeserta, setSearchPeserta] = useState('');
-  const [dokumentasiFiles, setDokumentasiFiles] = useState<File[]>([]);
+  const [searchNotulen, setSearchNotulen] = useState('');
+  const [searchLpj, setSearchLpj] = useState('');
 
   useEffect(() => {
     fetchData();
@@ -458,65 +444,13 @@ export default function JurnalKegiatanPage() {
     }
   };
 
-  const handleCheckboxChange = (nama: string) => {
-    if (selectedPeserta.includes(nama)) {
-      setSelectedPeserta(selectedPeserta.filter(n => n !== nama));
-    } else {
-      setSelectedPeserta([...selectedPeserta, nama]);
-    }
-  };
-
-  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const checked = e.target.checked;
-    setSelectAllPeserta(checked);
-    if (checked) {
-      setSelectedPeserta(gurus.map(g => g.nama));
-    } else {
-      setSelectedPeserta([]);
-    }
-  };
-
   const handleCreateNotulen = () => {
     setEditingNotulen(null);
-    setFormData({
-      tanggal: new Date().toISOString().split('T')[0],
-      waktu: '',
-      tempatRapat: '',
-      agendaRapat: '',
-      pimpinanRapat: '',
-      notulis: '',
-      hasilNotulen: '',
-      dokumentasi: ''
-    });
-    setSelectedPeserta([]);
-    setSelectAllPeserta(false);
-    setSearchPeserta('');
-    setDokumentasiFiles([]);
-    setStep(1);
     setShowModal(true);
   };
 
   const handleEditNotulen = (n: any) => {
     setEditingNotulen(n);
-    setFormData({
-      tanggal: n.tanggal || new Date().toISOString().split('T')[0],
-      waktu: n.waktu || '',
-      tempatRapat: n.tempatRapat || '',
-      agendaRapat: n.agendaRapat || '',
-      pimpinanRapat: n.pimpinanRapat || '',
-      notulis: n.notulis || '',
-      hasilNotulen: n.hasilNotulen || '',
-      dokumentasi: n.dokumentasi || ''
-    });
-    if (n.dihadiriOleh === 'Seluruh GTK') {
-      setSelectAllPeserta(true);
-      setSelectedPeserta(gurus.map((g: any) => g.nama));
-    } else {
-      setSelectAllPeserta(false);
-      setSelectedPeserta(n.dihadiriOleh ? n.dihadiriOleh.split(' || ').map((s: string) => s.trim()).filter(Boolean) : []);
-    }
-    setDokumentasiFiles([]);
-    setStep(1);
     setShowModal(true);
   };
 
@@ -549,73 +483,27 @@ export default function JurnalKegiatanPage() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    
-    try {
-      const payload = new FormData();
-      if (editingNotulen) {
-        payload.append('id', editingNotulen.id || '');
-        payload.append('db_id', (editingNotulen.db_id || '').toString());
-      }
-      payload.append('tanggal', formData.tanggal);
-      payload.append('waktu', formData.waktu);
-      payload.append('tempatRapat', formData.tempatRapat);
-      payload.append('agendaRapat', formData.agendaRapat);
-      payload.append('notulis', formData.notulis);
-      payload.append('pimpinanRapat', formData.pimpinanRapat);
-      payload.append('hasilNotulen', formData.hasilNotulen);
-      
-      const dihadiriOleh = selectAllPeserta ? 'Seluruh GTK' : selectedPeserta.join(' || ');
-      payload.append('dihadiriOleh', dihadiriOleh);
-      
-      if (dokumentasiFiles.length > 0) {
-        dokumentasiFiles.forEach(f => payload.append('dokumentasi', f));
-      }
-      payload.append('dokumentasiUrl', formData.dokumentasi);
+  const filteredNotulens = notulens.filter((n: any) => {
+    const q = searchNotulen.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      (n.agendaRapat || '').toLowerCase().includes(q) ||
+      (n.pimpinanRapat || '').toLowerCase().includes(q) ||
+      (n.notulis || '').toLowerCase().includes(q) ||
+      (n.tempatRapat || '').toLowerCase().includes(q) ||
+      (n.tanggal || '').toLowerCase().includes(q)
+    );
+  });
 
-      const res = await fetch('/api/notulen', {
-        method: editingNotulen ? 'PUT' : 'POST',
-        body: payload
-      });
-      const json = await res.json();
-      if (json.success) {
-        setShowModal(false);
-        setEditingNotulen(null);
-        setFormData({
-          tanggal: new Date().toISOString().split('T')[0],
-          waktu: '',
-          tempatRapat: '',
-          agendaRapat: '',
-          pimpinanRapat: '',
-          notulis: '',
-          hasilNotulen: '',
-          dokumentasi: ''
-        });
-        setSelectedPeserta([]);
-        setSelectAllPeserta(false);
-        setSearchPeserta('');
-        setDokumentasiFiles([]);
-        setStep(1);
-        const fileInput = document.getElementById('dokumentasiFile') as HTMLInputElement;
-        if (fileInput) fileInput.value = '';
-        fetchData();
-        Swal.fire({
-          icon: 'success',
-          title: 'Berhasil',
-          text: editingNotulen ? 'Notulen berhasil diperbarui' : 'Notulen berhasil disimpan',
-          timer: 1500,
-          showConfirmButton: false
-        });
-      } else {
-        Swal.fire({ icon: 'error', title: 'Gagal', text: 'Gagal menyimpan notulen: ' + json.error });
-      }
-    } catch (err: any) {
-      Swal.fire({ icon: 'error', title: 'Error', text: err.message });
-    }
-    setSaving(false);
-  };
+  const filteredLpjList = lpjList.filter((l: any) => {
+    const q = searchLpj.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      (l.namaKegiatan || '').toLowerCase().includes(q) ||
+      (l.pjKegiatan || '').toLowerCase().includes(q) ||
+      (l.tanggal || '').toLowerCase().includes(q)
+    );
+  });
 
   const handlePrintNotulen = (n: any) => {
     window.open(`/jurnal-kegiatan/cetak-notulen?id=${encodeURIComponent(n.id)}`, '_blank');
@@ -631,59 +519,85 @@ export default function JurnalKegiatanPage() {
 
   return (
     <div className={`${styles.container} ${isPrintingNotulen ? styles.printingNotulen : ''}`}>
-      <div className={styles.header} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '16px' }}>
-        <h1 className={styles.title}><i className="fas fa-book-open"></i> Jurnal & LPJ Kegiatan</h1>
-        
-        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button 
-              className={`btn ${activeTab === 'notulen' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setActiveTab('notulen')}
-            >
-              <i className="fas fa-file-signature"></i> Notulen Rapat
-            </button>
-            <button 
-              className={`btn ${activeTab === 'lpj' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setActiveTab('lpj')}
-            >
-              <i className="fas fa-file-archive"></i> LPJ Kegiatan
-            </button>
-            <button 
-              className={`btn ${activeTab === 'jurnal-staf' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setActiveTab('jurnal-staf')}
-            >
-              <i className="fas fa-user-clock"></i> Jurnal Guru & Staf
-            </button>
-            <button 
-                className={`btn ${activeTab === 'jurnal-mgmp' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setActiveTab('jurnal-mgmp')}
-              >
-                <i className="fas fa-users-cog"></i> Jurnal MGMP
-              </button>
-              <button 
-                className={`btn ${activeTab === 'penelitian-mahasiswa' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setActiveTab('penelitian-mahasiswa')}
-              >
-                <i className="fas fa-user-graduate"></i> Penelitian Mahasiswa
-              </button>
-              <button 
-                className={`btn ${activeTab === 'laporan-diklat' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setActiveTab('laporan-diklat')}
-              >
-                <i className="fas fa-graduation-cap"></i> Laporan Diklat
-              </button>
+      <div className={styles.header}>
+        <div className={styles.headerTop}>
+          <div className={styles.titleGroup}>
+            <h1 className={styles.title}>
+              <span className={styles.titleIcon}>
+                <i className="fas fa-book-open"></i>
+              </span>
+              Jurnal &amp; LPJ Kegiatan
+            </h1>
+            <p className={styles.subtitle}>
+              Kelola notulen rapat, arsip LPJ kegiatan, jurnal guru/staf, MGMP, penelitian &amp; diklat
+            </p>
           </div>
-          
-          {activeTab === 'notulen' && (
-            <button className={styles.btnPrimary} onClick={handleCreateNotulen}>
-              <i className="fas fa-plus"></i> Buat Notulen
-            </button>
+
+          {(activeTab === 'notulen' || activeTab === 'lpj') && (
+            <div className={styles.headerAction}>
+              {activeTab === 'notulen' && (
+                <button type="button" className={styles.btnPrimary} onClick={handleCreateNotulen}>
+                  <i className="fas fa-plus"></i> Buat Notulen
+                </button>
+              )}
+              {activeTab === 'lpj' && (
+                <button type="button" className={styles.btnPrimary} onClick={handleCreateLpj}>
+                  <i className="fas fa-upload"></i> Tambah LPJ
+                </button>
+              )}
+            </div>
           )}
-          {activeTab === 'lpj' && (
-            <button className={styles.btnPrimary} onClick={handleCreateLpj}>
-              <i className="fas fa-upload"></i> Tambah LPJ
-            </button>
-          )}
+        </div>
+
+        <div className={styles.tabBar} role="tablist" aria-label="Menu Jurnal dan LPJ Kegiatan">
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'notulen' ? styles.tabBtnActive : ''}`}
+            onClick={() => setActiveTab('notulen')}
+          >
+            <i className="fas fa-file-signature"></i>
+            <span>Notulen Rapat</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'lpj' ? styles.tabBtnActive : ''}`}
+            onClick={() => setActiveTab('lpj')}
+          >
+            <i className="fas fa-file-archive"></i>
+            <span>LPJ Kegiatan</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'jurnal-staf' ? styles.tabBtnActive : ''}`}
+            onClick={() => setActiveTab('jurnal-staf')}
+          >
+            <i className="fas fa-user-clock"></i>
+            <span>Jurnal Guru &amp; Staf</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'jurnal-mgmp' ? styles.tabBtnActive : ''}`}
+            onClick={() => setActiveTab('jurnal-mgmp')}
+          >
+            <i className="fas fa-users-cog"></i>
+            <span>Jurnal MGMP</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'penelitian-mahasiswa' ? styles.tabBtnActive : ''}`}
+            onClick={() => setActiveTab('penelitian-mahasiswa')}
+          >
+            <i className="fas fa-user-graduate"></i>
+            <span>Penelitian Mahasiswa</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'laporan-diklat' ? styles.tabBtnActive : ''}`}
+            onClick={() => setActiveTab('laporan-diklat')}
+          >
+            <i className="fas fa-graduation-cap"></i>
+            <span>Laporan Diklat</span>
+          </button>
         </div>
       </div>
 
@@ -691,143 +605,323 @@ export default function JurnalKegiatanPage() {
         {loading ? (
           <InlineLoading message={`Memuat data ${activeTab === 'notulen' ? 'notulen' : 'LPJ'}...`} />
         ) : activeTab === 'notulen' ? (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Tanggal</th>
-                <th>Agenda</th>
-                <th>Pimpinan</th>
-                <th>Notulis</th>
-                <th style={{ textAlign: 'center', width: '220px' }}>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {notulens.length === 0 ? (
-                <tr>
-                  <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: '24px' }}>
-                    Belum ada data notulen.
-                  </td>
-                </tr>
-              ) : (
-                notulens.map((n, i) => (
-                  <tr key={i}>
-                    <td>{n.tanggal} <br/><span style={{ fontSize: '0.8rem', color: '#64748b' }}>{n.waktu}</span></td>
-                    <td><strong>{n.agendaRapat}</strong><br/><span style={{ fontSize: '0.8rem', color: '#64748b' }}>{n.tempatRapat}</span></td>
-                    <td>{n.pimpinanRapat}</td>
-                    <td>{n.notulis}</td>
-                    <td style={{ textAlign: 'center' }}>
-                      <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                        <button className="btn btn-secondary btn-sm" onClick={() => { setUploadTarget(n); setShowUploadModal(true); }} title="Lampirkan Foto Tambahan">
-                          <i className="fas fa-camera"></i> Foto
-                        </button>
-                        <button className="btn btn-primary btn-sm" onClick={() => handlePrintNotulen(n)} title="Cetak Notulen">
-                          <i className="fas fa-print"></i> Cetak
-                        </button>
-                        <button 
-                          type="button"
-                          className="btn btn-sm" 
-                          style={{ background: '#fef3c7', color: '#d97706', border: '1px solid #fde68a', padding: '4px 8px' }}
-                          onClick={() => handleEditNotulen(n)} 
-                          title="Edit Notulen"
-                        >
-                          <i className="fas fa-edit"></i> Edit
-                        </button>
-                        <button 
-                          type="button"
-                          className="btn btn-sm" 
-                          style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fca5a5', padding: '4px 8px' }}
-                          onClick={() => handleDeleteNotulen(n)} 
-                          title="Hapus Notulen"
-                        >
-                          <i className="fas fa-trash"></i> Hapus
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className={styles.listToolbar}>
+              <div className={styles.searchWrap}>
+                <i className={`fas fa-search ${styles.searchIcon}`}></i>
+                <input
+                  type="text"
+                  className={styles.searchInput}
+                  placeholder="Cari agenda, pimpinan, notulis, atau tanggal..."
+                  value={searchNotulen}
+                  onChange={e => setSearchNotulen(e.target.value)}
+                />
+              </div>
+              <span className={styles.countBadge}>
+                {filteredNotulens.length} dari {notulens.length} Notulen
+              </span>
+            </div>
+
+            {/* Tampilan Tabel Desktop */}
+            <div className={styles.desktopOnlyTable}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Agenda</th>
+                    <th>Pimpinan</th>
+                    <th>Notulis</th>
+                    <th style={{ textAlign: 'center', width: '240px' }}>Aksi</th>
                   </tr>
+                </thead>
+                <tbody>
+                  {filteredNotulens.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: '28px' }}>
+                        {notulens.length === 0 ? 'Belum ada data notulen.' : 'Tidak ada notulen yang cocok dengan pencarian.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredNotulens.map((n, i) => (
+                      <tr key={n.id || i}>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 600 }}>{n.tanggal}</div>
+                          <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{n.waktu}</span>
+                        </td>
+                        <td>
+                          <strong>{n.agendaRapat}</strong>
+                          <br />
+                          <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                            <i className="fas fa-map-marker-alt" style={{ marginRight: '4px' }}></i>
+                            {n.tempatRapat}
+                          </span>
+                        </td>
+                        <td>{n.pimpinanRapat}</td>
+                        <td>{n.notulis}</td>
+                        <td style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                            <button className="btn btn-secondary btn-sm" onClick={() => { setUploadTarget(n); setShowUploadModal(true); }} title="Lampirkan Foto Tambahan">
+                              <i className="fas fa-camera"></i> Foto
+                            </button>
+                            <button className="btn btn-primary btn-sm" onClick={() => handlePrintNotulen(n)} title="Cetak Notulen">
+                              <i className="fas fa-print"></i> Cetak
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ background: '#fef3c7', color: '#d97706', border: '1px solid #fde68a', padding: '4px 8px' }}
+                              onClick={() => handleEditNotulen(n)}
+                              title="Edit Notulen"
+                            >
+                              <i className="fas fa-edit"></i> Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fca5a5', padding: '4px 8px' }}
+                              onClick={() => handleDeleteNotulen(n)}
+                              title="Hapus Notulen"
+                            >
+                              <i className="fas fa-trash"></i> Hapus
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Tampilan Kartu Mobile */}
+            <div className={styles.mobileCardList}>
+              {filteredNotulens.length === 0 ? (
+                <div style={{ textAlign: 'center', color: '#64748b', padding: '24px', background: '#ffffff', borderRadius: '10px' }}>
+                  {notulens.length === 0 ? 'Belum ada data notulen.' : 'Tidak ada notulen yang cocok dengan pencarian.'}
+                </div>
+              ) : (
+                filteredNotulens.map((n, i) => (
+                  <div key={n.id || i} className={styles.mobileItemCard}>
+                    <div className={styles.mobileItemHeader}>
+                      <div className={styles.mobileItemTitle}>{n.agendaRapat}</div>
+                      <span className={styles.mobileDatePill}>{n.tanggal}</span>
+                    </div>
+                    <div className={styles.mobileMetaGrid}>
+                      <div className={styles.mobileMetaRow}>
+                        <i className="far fa-clock"></i>
+                        <span>{n.waktu || '-'} &bull; {n.tempatRapat || '-'}</span>
+                      </div>
+                      <div className={styles.mobileMetaRow}>
+                        <i className="fas fa-user-tie"></i>
+                        <span>Pimpinan: <strong>{n.pimpinanRapat || '-'}</strong></span>
+                      </div>
+                      <div className={styles.mobileMetaRow}>
+                        <i className="fas fa-pen-nib"></i>
+                        <span>Notulis: {n.notulis || '-'}</span>
+                      </div>
+                    </div>
+                    <div className={styles.mobileActionsGrid}>
+                      <button
+                        type="button"
+                        className={styles.mobileActionBtn}
+                        style={{ background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0' }}
+                        onClick={() => handlePrintNotulen(n)}
+                      >
+                        <i className="fas fa-print"></i> Cetak
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.mobileActionBtn}
+                        style={{ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}
+                        onClick={() => { setUploadTarget(n); setShowUploadModal(true); }}
+                      >
+                        <i className="fas fa-camera"></i> + Foto
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.mobileActionBtn}
+                        style={{ background: '#fef3c7', color: '#b45309', borderColor: '#fde68a' }}
+                        onClick={() => handleEditNotulen(n)}
+                      >
+                        <i className="fas fa-edit"></i> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.mobileActionBtn}
+                        style={{ background: '#fee2e2', color: '#dc2626', borderColor: '#fecaca' }}
+                        onClick={() => handleDeleteNotulen(n)}
+                      >
+                        <i className="fas fa-trash"></i> Hapus
+                      </button>
+                    </div>
+                  </div>
                 ))
               )}
-            </tbody>
-          </table>
+            </div>
+          </>
         ) : activeTab === 'lpj' ? (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Tanggal</th>
-                <th>Nama Kegiatan</th>
-                <th>PJ Kegiatan</th>
-                <th style={{ textAlign: 'center' }}>Arsip File</th>
-                <th style={{ textAlign: 'center', width: '150px' }}>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lpjList.length === 0 ? (
-                <tr>
-                  <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: '24px' }}>
-                    Belum ada data LPJ Kegiatan.
-                  </td>
-                </tr>
+          <>
+            <div className={styles.listToolbar}>
+              <div className={styles.searchWrap}>
+                <i className={`fas fa-search ${styles.searchIcon}`}></i>
+                <input
+                  type="text"
+                  className={styles.searchInput}
+                  placeholder="Cari nama kegiatan, PJ, atau tanggal..."
+                  value={searchLpj}
+                  onChange={e => setSearchLpj(e.target.value)}
+                />
+              </div>
+              <span className={styles.countBadge}>
+                {filteredLpjList.length} dari {lpjList.length} LPJ
+              </span>
+            </div>
+
+            {/* Tampilan Tabel Desktop */}
+            <div className={styles.desktopOnlyTable}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Nama Kegiatan</th>
+                    <th>PJ Kegiatan</th>
+                    <th style={{ textAlign: 'center' }}>Arsip File</th>
+                    <th style={{ textAlign: 'center', width: '150px' }}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredLpjList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: '28px' }}>
+                        {lpjList.length === 0 ? 'Belum ada data LPJ Kegiatan.' : 'Tidak ada LPJ yang cocok dengan pencarian.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredLpjList.map((l, i) => (
+                      <tr key={l.id || i}>
+                        <td style={{ whiteSpace: 'nowrap' }}>{l.tanggal}</td>
+                        <td style={{ fontWeight: 600 }}>{l.namaKegiatan}</td>
+                        <td>{l.pjKegiatan}</td>
+                        <td style={{ textAlign: 'center' }}>
+                          {l.fileUpload ? (
+                            <a href={l.fileUpload} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ background: '#dcfce7', color: '#16a34a' }}>
+                              <i className="fas fa-external-link-alt"></i> Buka File
+                            </a>
+                          ) : (
+                            <span style={{ color: '#ef4444' }}>Tidak ada file</span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ background: '#fef3c7', color: '#d97706', border: '1px solid #fde68a', padding: '4px 8px' }}
+                              onClick={() => handleEditLpj(l)}
+                              title="Edit LPJ"
+                            >
+                              <i className="fas fa-edit"></i> Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fca5a5', padding: '4px 8px' }}
+                              onClick={() => handleDeleteLpj(l)}
+                              title="Hapus LPJ"
+                            >
+                              <i className="fas fa-trash"></i> Hapus
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Tampilan Kartu Mobile */}
+            <div className={styles.mobileCardList}>
+              {filteredLpjList.length === 0 ? (
+                <div style={{ textAlign: 'center', color: '#64748b', padding: '24px', background: '#ffffff', borderRadius: '10px' }}>
+                  {lpjList.length === 0 ? 'Belum ada data LPJ Kegiatan.' : 'Tidak ada LPJ yang cocok dengan pencarian.'}
+                </div>
               ) : (
-                lpjList.map((l, i) => (
-                  <tr key={i}>
-                    <td>{l.tanggal}</td>
-                    <td style={{ fontWeight: 600 }}>{l.namaKegiatan}</td>
-                    <td>{l.pjKegiatan}</td>
-                    <td style={{ textAlign: 'center' }}>
+                filteredLpjList.map((l, i) => (
+                  <div key={l.id || i} className={styles.mobileItemCard}>
+                    <div className={styles.mobileItemHeader}>
+                      <div className={styles.mobileItemTitle}>{l.namaKegiatan}</div>
+                      <span className={styles.mobileDatePill}>{l.tanggal}</span>
+                    </div>
+                    <div className={styles.mobileMetaGrid}>
+                      <div className={styles.mobileMetaRow}>
+                        <i className="fas fa-user-check"></i>
+                        <span>PJ: <strong>{l.pjKegiatan || '-'}</strong></span>
+                      </div>
+                    </div>
+                    <div className={styles.mobileActionsGrid}>
                       {l.fileUpload ? (
-                        <a href={l.fileUpload} target="_blank" rel="noopener noreferrer" className="btn btn-sm" style={{ background: '#dcfce7', color: '#16a34a' }}>
-                          <i className="fas fa-external-link-alt"></i> Buka File
+                        <a
+                          href={l.fileUpload}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.mobileActionBtn}
+                          style={{ gridColumn: '1 / -1', background: '#dcfce7', color: '#15803d', borderColor: '#86efac' }}
+                        >
+                          <i className="fas fa-external-link-alt"></i> Buka File LPJ
                         </a>
                       ) : (
-                        <span style={{ color: '#ef4444' }}>Tidak ada file</span>
+                        <div
+                          className={styles.mobileActionBtn}
+                          style={{ gridColumn: '1 / -1', background: '#fef2f2', color: '#ef4444', borderColor: '#fecaca', cursor: 'default' }}
+                        >
+                          Tidak ada file arsip
+                        </div>
                       )}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                        <button 
-                          type="button"
-                          className="btn btn-sm" 
-                          style={{ background: '#fef3c7', color: '#d97706', border: '1px solid #fde68a', padding: '4px 8px' }}
-                          onClick={() => handleEditLpj(l)} 
-                          title="Edit LPJ"
-                        >
-                          <i className="fas fa-edit"></i> Edit
-                        </button>
-                        <button 
-                          type="button"
-                          className="btn btn-sm" 
-                          style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fca5a5', padding: '4px 8px' }}
-                          onClick={() => handleDeleteLpj(l)} 
-                          title="Hapus LPJ"
-                        >
-                          <i className="fas fa-trash"></i> Hapus
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+                      <button
+                        type="button"
+                        className={styles.mobileActionBtn}
+                        style={{ background: '#fef3c7', color: '#b45309', borderColor: '#fde68a' }}
+                        onClick={() => handleEditLpj(l)}
+                      >
+                        <i className="fas fa-edit"></i> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.mobileActionBtn}
+                        style={{ background: '#fee2e2', color: '#dc2626', borderColor: '#fecaca' }}
+                        onClick={() => handleDeleteLpj(l)}
+                      >
+                        <i className="fas fa-trash"></i> Hapus
+                      </button>
+                    </div>
+                  </div>
                 ))
               )}
-            </tbody>
-          </table>
+            </div>
+          </>
         ) : activeTab === 'jurnal-staf' ? (
           <div className={styles.card}>
-            <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
-              <button 
+            <div className={styles.subTabBar}>
+              <button
+                type="button"
+                className={`${styles.subTabBtn} ${jurnalStafSubTab === 'isi' ? styles.subTabBtnActive : ''}`}
                 onClick={() => setJurnalStafSubTab('isi')}
-                style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: jurnalStafSubTab === 'isi' ? '#eff6ff' : 'transparent', color: jurnalStafSubTab === 'isi' ? '#3b82f6' : '#64748b', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s' }}
               >
-                <i className="fas fa-pen" style={{ marginRight: '8px' }}></i> Isi Jurnal Kegiatan
+                <i className="fas fa-pen"></i> Isi Jurnal Kegiatan
               </button>
-              <button 
+              <button
+                type="button"
+                className={`${styles.subTabBtn} ${jurnalStafSubTab === 'rekap' ? styles.subTabBtnActive : ''}`}
                 onClick={() => { setJurnalStafSubTab('rekap'); setCurrentPage(1); }}
-                style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: jurnalStafSubTab === 'rekap' ? '#eff6ff' : 'transparent', color: jurnalStafSubTab === 'rekap' ? '#3b82f6' : '#64748b', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s' }}
               >
-                <i className="fas fa-table" style={{ marginRight: '8px' }}></i> Rekap Jurnal Kegiatan
+                <i className="fas fa-table"></i> Rekap Jurnal Kegiatan
               </button>
             </div>
             
             {jurnalStafSubTab === 'isi' ? (
               <form onSubmit={handleJurnalStafSubmit}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
+                <div className={styles.formGrid2} style={{ marginBottom: '20px' }}>
                   <div className={styles.formGroup} style={{ marginBottom: 0 }}>
                     <label>Nama Guru / Staf <span style={{ color: 'red' }}>*</span></label>
                     <input list="gurus-list" type="text" required placeholder="Ketik atau pilih nama"
@@ -1163,178 +1257,17 @@ export default function JurnalKegiatanPage() {
       ) : null}
     </div>
 
-      {showModal && (
-        <div className={styles.modalOverlay} onClick={() => { setShowModal(false); setEditingNotulen(null); }}>
-          <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
-            <div className={styles.modalHeader}>
-              <h2><i className="fas fa-edit"></i> {editingNotulen ? 'Edit Notulen Rapat' : 'Buat Notulen Baru'}</h2>
-              <button className={styles.closeBtn} onClick={() => { setShowModal(false); setEditingNotulen(null); }}>
-                <i className="fas fa-times"></i>
-              </button>
-            </div>
-            
-            <form onSubmit={handleSubmit}>
-              <div className={styles.modalBody}>
-                {step === 1 && (
-                  <>
-                    <div style={{ display: 'flex', gap: '16px' }}>
-                  <div className={styles.formGroup} style={{ flex: 1 }}>
-                    <label>Tanggal Rapat</label>
-                    <input type="date" required value={formData.tanggal} onChange={e => setFormData({...formData, tanggal: e.target.value})} />
-                  </div>
-                  <div className={styles.formGroup} style={{ flex: 1 }}>
-                    <label>Waktu (Jam)</label>
-                    <input type="text" placeholder="Misal: 13:30" required value={formData.waktu} onChange={e => setFormData({...formData, waktu: e.target.value})} />
-                  </div>
-                </div>
-
-                <div className={styles.formGroup}>
-                  <label>Tempat Rapat</label>
-                  <input type="text" placeholder="Misal: Ruang Guru" required value={formData.tempatRapat} onChange={e => setFormData({...formData, tempatRapat: e.target.value})} />
-                </div>
-
-                <div className={styles.formGroup}>
-                  <label>Agenda Rapat</label>
-                  <input type="text" required value={formData.agendaRapat} onChange={e => setFormData({...formData, agendaRapat: e.target.value})} />
-                </div>
-
-                <div className={styles.formGroup}>
-                  <label>Nama Notulis</label>
-                  <input type="text" placeholder="Misal: Bapak/Ibu X" required value={formData.notulis} onChange={e => setFormData({...formData, notulis: e.target.value})} />
-                </div>
-
-                <div className={styles.formGroup}>
-                  <label>Pimpinan Rapat</label>
-                  <input type="text" required value={formData.pimpinanRapat} onChange={e => setFormData({...formData, pimpinanRapat: e.target.value})} />
-                </div>
-
-                <div className={styles.formGroup}>
-                  <label>Dihadiri Oleh</label>
-                  <div style={{ marginBottom: '8px' }}>
-                    <label className={styles.checkboxItem}>
-                      <input type="checkbox" checked={selectAllPeserta} onChange={handleSelectAll} />
-                      <strong>Seluruh GTK</strong>
-                    </label>
-                  </div>
-                    {!selectAllPeserta && (
-                      <>
-                        <input
-                          type="text"
-                          placeholder="🔍 Cari nama guru..."
-                          value={searchPeserta}
-                          onChange={e => setSearchPeserta(e.target.value)}
-                          style={{ width: '100%', padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', marginBottom: '8px', fontSize: '0.9rem' }}
-                        />
-                        <div className={styles.checkboxList}>
-                          {gurus
-                            .filter((g: any) => g.nama.toLowerCase().includes(searchPeserta.toLowerCase()))
-                            .map((g: any) => (
-                            <label key={g.nama} className={styles.checkboxItem}>
-                              <input 
-                                type="checkbox" 
-                                checked={selectedPeserta.includes(g.nama)}
-                                onChange={() => handleCheckboxChange(g.nama)}
-                              />
-                              {g.nama}
-                            </label>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                </div>
-                </>
-                )}
-
-                {step === 2 && (
-                <>
-                <div className={styles.formGroup}>
-                  <label>Hasil Notulen</label>
-                  <textarea rows={6} required value={formData.hasilNotulen} onChange={e => setFormData({...formData, hasilNotulen: e.target.value})} placeholder="Ketik hasil/keputusan rapat di sini..."></textarea>
-                </div>
-
-                <div className={styles.formGroup}>
-                  <label>Dokumentasi Kegiatan</label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <div style={{ display: 'flex', gap: '10px' }}>
-                        <label style={{ 
-                          flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                          padding: '10px', border: '2px dashed #3b82f6', borderRadius: '8px',
-                          cursor: 'pointer', color: '#3b82f6', fontWeight: 600, fontSize: '0.9rem',
-                          background: '#eff6ff'
-                        }}>
-                          <i className="fas fa-camera"></i> Ambil Foto
-                          <input type="file" id="dokumentasiFile" accept="image/*" capture="environment" multiple style={{ display: 'none' }} onChange={async e => {
-                            if (e.target.files && e.target.files.length > 0) {
-                              const files = Array.from(e.target.files);
-                              const compressed = await Promise.all(files.map(f => compressImage(f)));
-                              setDokumentasiFiles(prev => [...prev, ...compressed]);
-                              setFormData({...formData, dokumentasi: ''});
-                            }
-                          }} />
-                        </label>
-                        <label style={{ 
-                          flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                          padding: '10px', border: '2px dashed #10b981', borderRadius: '8px',
-                          cursor: 'pointer', color: '#10b981', fontWeight: 600, fontSize: '0.9rem',
-                          background: '#f0fdf4'
-                        }}>
-                          <i className="fas fa-images"></i> Pilih Galeri
-                          <input type="file" id="dokumentasiGallery" accept="image/*" multiple style={{ display: 'none' }} onChange={async e => {
-                            if (e.target.files && e.target.files.length > 0) {
-                              const files = Array.from(e.target.files);
-                              const compressed = await Promise.all(files.map(f => compressImage(f)));
-                              setDokumentasiFiles(prev => [...prev, ...compressed]);
-                              setFormData({...formData, dokumentasi: ''});
-                            }
-                          }} />
-                        </label>
-                      </div>
-                      {/* Pratinjau nama file terpilih */}
-                      {dokumentasiFiles.length > 0 && (
-                        <div style={{ padding: '8px', fontSize: '0.9rem', color: '#16a34a', fontWeight: '500', background: '#dcfce7', borderRadius: '6px', border: '1px solid #86efac', textAlign: 'center' }}>
-                          ✅ {dokumentasiFiles.length} foto dipilih:<br/>
-                          <div style={{ fontSize: '0.8rem', marginTop: '4px', opacity: 0.8 }}>
-                            {dokumentasiFiles.map(f => f.name).join(', ')}
-                          </div>
-                          <button type="button" onClick={(e) => { e.preventDefault(); setDokumentasiFiles([]); }} style={{ marginTop: '8px', padding: '4px 8px', color: '#ef4444', background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}>
-                            <i className="fas fa-trash"></i> Hapus Semua Foto
-                          </button>
-                        </div>
-                      )}
-                      <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Atau masukkan link eksternal (Drive, dll), pisahkan dengan || jika lebih dari satu:</span>
-                      <input type="url" placeholder="Link Gambar / Google Drive" value={formData.dokumentasi} onChange={e => setFormData({...formData, dokumentasi: e.target.value})} style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '8px' }} />
-                    </div>
-                  </div>
-                </>
-                )}
-              </div>
-
-              <div className={styles.modalFooter}>
-                {step === 1 ? (
-                  <>
-                    <button type="button" className={styles.btnSecondary} onClick={() => { setShowModal(false); setEditingNotulen(null); setStep(1); }} disabled={saving}>
-                      Batal
-                    </button>
-                    <button type="button" className={styles.btnPrimary} onClick={() => setStep(2)}>
-                      Berikutnya <i className="fas fa-arrow-right"></i>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className={styles.btnSecondary} onClick={() => setStep(1)} disabled={saving}>
-                      <i className="fas fa-arrow-left"></i> Kembali
-                    </button>
-                    <button type="submit" className={styles.btnPrimary} disabled={saving}>
-                      {saving ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-save"></i>}
-                      {' '}{editingNotulen ? 'Simpan Perubahan' : 'Simpan Notulen'}
-                    </button>
-                  </>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ModalBuatNotulen
+        isOpen={showModal}
+        editingNotulen={editingNotulen}
+        gurus={gurus}
+        compressImage={compressImage}
+        onClose={() => {
+          setShowModal(false);
+          setEditingNotulen(null);
+        }}
+        onSaved={() => fetchData()}
+      />
 
       {showUploadModal && uploadTarget && (
         <div className={styles.modalOverlay} onClick={() => setShowUploadModal(false)}>
@@ -1424,7 +1357,7 @@ export default function JurnalKegiatanPage() {
               </button>
             </div>
             
-            <form onSubmit={handleLpjSubmit}>
+            <form onSubmit={handleLpjSubmit} className={styles.modalForm}>
               <div className={styles.modalBody}>
                 <div style={{ marginBottom: '16px' }}>
                   <label style={{ display: 'block', marginBottom: '8px', fontWeight: 600, color: '#334155' }}>Tanggal Kegiatan <span style={{ color: 'red' }}>*</span></label>
@@ -1469,9 +1402,9 @@ export default function JurnalKegiatanPage() {
               </button>
             </div>
             
-            <form onSubmit={handleUpdateJurnalStaf}>
+            <form onSubmit={handleUpdateJurnalStaf} className={styles.modalForm}>
               <div className={styles.modalBody}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className={styles.formGrid2}>
                   <div className={styles.formGroup} style={{ marginBottom: 0 }}>
                     <label>Nama Guru / Staf <span style={{ color: 'red' }}>*</span></label>
                     <input 
