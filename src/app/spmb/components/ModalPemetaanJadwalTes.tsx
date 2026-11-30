@@ -1,0 +1,1485 @@
+'use client';
+
+import React, { useState, useEffect, useMemo } from 'react';
+import Swal from 'sweetalert2';
+import * as XLSX from 'xlsx';
+import { estimateApplicantDistance, DistanceInfo } from '@/lib/spmb-distance';
+import { getRaporConfigSingle, upsertRaporConfig } from '@/lib/rapor-config-client';
+
+interface ModalPemetaanJadwalTesProps {
+  isOpen: boolean;
+  onClose: () => void;
+  applicants: any[];
+  onSaved: () => void;
+}
+
+interface SessionDef {
+  id: number;
+  label: string;
+  jamMulai: string;
+  jamSelesai: string;
+}
+
+interface ExaminerDef {
+  id: number;
+  nama: string;
+  ruang: string;
+}
+
+interface MappedApplicant {
+  rowNumber: number | string;
+  nomorPendaftaran: string;
+  namaLengkap: string;
+  jalurPendaftaran: string;
+  asalSekolah: string;
+  alamatLengkap: string;
+  alamatSekolahAsal: string;
+  nomorWaAyah: string;
+  nomorWaIbu: string;
+  distance: DistanceInfo;
+  sesiIndex: number; // 0-based index into sessions
+  examinerIndex: number; // 0-based index into examiners
+}
+
+type DistanceMode = 'terdekat' | 'terjauh' | 'abjad';
+
+const CONFIG_STORAGE_KEY = 'spmb_jadwal_tes_config';
+
+const DEFAULT_SESSION_TIMES: Array<[string, string]> = [
+  ['07.30', '08.30'],
+  ['08.45', '09.45'],
+  ['10.00', '11.00'],
+  ['11.15', '12.15'],
+  ['13.00', '14.00'],
+  ['14.15', '15.15'],
+  ['15.30', '16.30'],
+  ['16.45', '17.45'],
+  ['18.00', '19.00'],
+  ['19.15', '20.15'],
+];
+
+function createSessions(count: number, existing: SessionDef[] = []): SessionDef[] {
+  const clamped = Math.max(1, Math.min(10, count));
+  return Array.from({ length: clamped }, (_, idx) => {
+    if (existing[idx]) return existing[idx];
+    const [mulai, selesai] = DEFAULT_SESSION_TIMES[idx] || ['08.00', '09.00'];
+    return {
+      id: idx + 1,
+      label: `Sesi ${idx + 1}`,
+      jamMulai: mulai,
+      jamSelesai: selesai,
+    };
+  });
+}
+
+function createExaminers(count: number, existing: ExaminerDef[] = []): ExaminerDef[] {
+  const clamped = Math.max(1, Math.min(20, count));
+  return Array.from({ length: clamped }, (_, idx) => {
+    if (existing[idx]) return existing[idx];
+    return {
+      id: idx + 1,
+      nama: '',
+      ruang: `Ruang ${idx + 1}`,
+    };
+  });
+}
+
+function formatTanggalTesIndo(isoDate: string): string {
+  if (!isoDate) return '-';
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  if (isNaN(d.getTime())) return isoDate;
+  return d.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function escHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export default function ModalPemetaanJadwalTes({
+  isOpen,
+  onClose,
+  applicants,
+  onSaved,
+}: ModalPemetaanJadwalTesProps) {
+  const [step, setStep] = useState<'config' | 'preview'>('config');
+
+  // Step 1: Jalur
+  const [selectedJalurs, setSelectedJalurs] = useState<string[]>([]);
+  const [onlyUnscheduled, setOnlyUnscheduled] = useState(false);
+
+  // Step 2: Tanggal & Sesi
+  const [tanggalTes, setTanggalTes] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().split('T')[0];
+  });
+  const [lokasiUmum, setLokasiUmum] = useState('MTs Almaarif 01 Singosari');
+  const [jumlahSesi, setJumlahSesi] = useState(3);
+  const [sessions, setSessions] = useState<SessionDef[]>(() => createSessions(3));
+
+  // Step 3: Penguji
+  const [jumlahPenguji, setJumlahPenguji] = useState(4);
+  const [examiners, setExaminers] = useState<ExaminerDef[]>(() => createExaminers(4));
+  const [guruSuggestions, setGuruSuggestions] = useState<string[]>([]);
+
+  // Step 4: Mode Pembagian Jarak
+  const [distanceMode, setDistanceMode] = useState<DistanceMode>('terdekat');
+
+  // Step 5: Hasil Pemetaan
+  const [mappedList, setMappedList] = useState<MappedApplicant[]>([]);
+  const [filterPreviewSesi, setFilterPreviewSesi] = useState<string>('all');
+  const [filterPreviewExaminer, setFilterPreviewExaminer] = useState<string>('all');
+  const [searchPreview, setSearchPreview] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Daftar jalur unik + jumlah pendaftar per jalur
+  const jalurStats = useMemo(() => {
+    const counts = new Map<string, { total: number; unscheduled: number }>();
+    for (const a of applicants) {
+      const j = (a.jalurPendaftaran || 'Reguler').trim();
+      const prev = counts.get(j) || { total: 0, unscheduled: 0 };
+      prev.total += 1;
+      if (!a.jadwalTes || !String(a.jadwalTes).trim()) prev.unscheduled += 1;
+      counts.set(j, prev);
+    }
+    return Array.from(counts.entries())
+      .map(([jalur, stat]) => ({ jalur, ...stat }))
+      .sort((a, b) => b.total - a.total);
+  }, [applicants]);
+
+  // Inisialisasi saat modal dibuka
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep('config');
+    setMappedList([]);
+    setFilterPreviewSesi('all');
+    setFilterPreviewExaminer('all');
+    setSearchPreview('');
+
+    // Default pilih semua jalur
+    if (jalurStats.length > 0) {
+      setSelectedJalurs(prev => (prev.length > 0 ? prev : jalurStats.map(j => j.jalur)));
+    }
+
+    // Load daftar guru aktif untuk saran nama penguji
+    fetch('/api/guru')
+      .then(r => r.json())
+      .then(json => {
+        if (json.success && Array.isArray(json.data)) {
+          const names = json.data
+            .filter((g: any) => (g.status || '').toLowerCase().trim() !== 'tidak aktif')
+            .map((g: any) => String(g.nama || '').trim())
+            .filter(Boolean);
+          setGuruSuggestions(Array.from(new Set(names)));
+        }
+      })
+      .catch(() => {});
+
+    // Muat konfigurasi sesi & penguji tersimpan sebelumnya (jika ada)
+    getRaporConfigSingle(CONFIG_STORAGE_KEY).then(({ data }) => {
+      if (!data?.value) return;
+      try {
+        const saved = JSON.parse(data.value);
+        if (saved.tanggalTes) setTanggalTes(saved.tanggalTes);
+        if (saved.lokasiUmum) setLokasiUmum(saved.lokasiUmum);
+        if (Array.isArray(saved.sessions) && saved.sessions.length > 0) {
+          setJumlahSesi(saved.sessions.length);
+          setSessions(saved.sessions);
+        }
+        if (Array.isArray(saved.examiners) && saved.examiners.length > 0) {
+          setJumlahPenguji(saved.examiners.length);
+          setExaminers(saved.examiners);
+        }
+        if (saved.distanceMode) setDistanceMode(saved.distanceMode);
+      } catch {}
+    });
+  }, [isOpen, jalurStats.length]);
+
+  // Target calon siswa sesuai jalur & filter
+  const targetApplicants = useMemo(() => {
+    const jalurSet = new Set(selectedJalurs.map(j => j.toLowerCase()));
+    return applicants.filter(a => {
+      const j = (a.jalurPendaftaran || 'Reguler').trim().toLowerCase();
+      if (!jalurSet.has(j)) return false;
+      if (onlyUnscheduled && a.jadwalTes && String(a.jadwalTes).trim()) return false;
+      return true;
+    });
+  }, [applicants, selectedJalurs, onlyUnscheduled]);
+
+  // Statistik distribusi jarak calon siswa terpilih
+  const distancePreviewStats = useMemo(() => {
+    const counts: Record<DistanceInfo['zona'], number> = {
+      ring1: 0,
+      ring2: 0,
+      ring3: 0,
+      ring4: 0,
+      ring5: 0,
+      ring6: 0,
+      unknown: 0,
+    };
+    targetApplicants.forEach(a => {
+      const info = estimateApplicantDistance(a.alamatLengkap, a.alamatSekolahAsal);
+      counts[info.zona] += 1;
+    });
+    return counts;
+  }, [targetApplicants]);
+
+  if (!isOpen) return null;
+
+  const handleToggleJalur = (jalur: string) => {
+    setSelectedJalurs(prev =>
+      prev.includes(jalur) ? prev.filter(j => j !== jalur) : [...prev, jalur]
+    );
+  };
+
+  const handleChangeJumlahSesi = (val: number) => {
+    const clamped = Math.max(1, Math.min(10, Number(val) || 1));
+    setJumlahSesi(clamped);
+    setSessions(prev => createSessions(clamped, prev));
+  };
+
+  const handleChangeJumlahPenguji = (val: number) => {
+    const clamped = Math.max(1, Math.min(20, Number(val) || 1));
+    setJumlahPenguji(clamped);
+    setExaminers(prev => createExaminers(clamped, prev));
+  };
+
+  const formatJamSesi = (s: SessionDef) => {
+    const m = (s.jamMulai || '').trim();
+    const sel = (s.jamSelesai || '').trim();
+    if (m && sel) return `${m} - ${sel} WIB`;
+    return m || sel || '-';
+  };
+
+  const buildScheduleString = (item: MappedApplicant) => {
+    const sesi = sessions[item.sesiIndex] || sessions[0];
+    const ex = examiners[item.examinerIndex] || examiners[0];
+    const tglLabel = formatTanggalTesIndo(tanggalTes);
+    const jamStr = sesi ? formatJamSesi(sesi) : '';
+    const pengujiNama = (ex?.nama || `Penguji ${item.examinerIndex + 1}`).trim();
+    const ruangStr = (ex?.ruang || '').trim();
+    const pengujiPart = ruangStr ? `${pengujiNama} (${ruangStr})` : pengujiNama;
+    return `${tglLabel} | ${sesi?.label || `Sesi ${item.sesiIndex + 1}`} (${jamStr}) | Penguji: ${pengujiPart}`;
+  };
+
+  // Algoritma Generate Pemetaan Sesi & Penguji Merata + Berbasis Jarak Rumah
+  const handleGenerate = () => {
+    if (selectedJalurs.length === 0) {
+      Swal.fire('Pilih Jalur', 'Mohon pilih minimal 1 jalur pendaftaran terlebih dahulu.', 'warning');
+      return;
+    }
+    if (targetApplicants.length === 0) {
+      Swal.fire('Peserta Kosong', 'Tidak ada calon siswa yang sesuai dengan jalur/filter terpilih.', 'info');
+      return;
+    }
+    if (!tanggalTes) {
+      Swal.fire('Tanggal Kosong', 'Mohon tentukan tanggal jadwal tes terlebih dahulu.', 'warning');
+      return;
+    }
+
+    // Pastikan nama penguji minimal terisi fallback jika dibiarkan kosong
+    const normalizedExaminers = examiners.map((ex, idx) => ({
+      ...ex,
+      nama: ex.nama.trim() || `Penguji ${idx + 1}`,
+      ruang: ex.ruang.trim() || `Ruang ${idx + 1}`,
+    }));
+    setExaminers(normalizedExaminers);
+
+    // 1. Hitung estimasi jarak setiap peserta
+    const enriched = targetApplicants.map(a => ({
+      raw: a,
+      distance: estimateApplicantDistance(a.alamatLengkap, a.alamatSekolahAsal),
+    }));
+
+    // 2. Urutkan sesuai strategi pembagian
+    enriched.sort((a, b) => {
+      if (distanceMode === 'terdekat') {
+        if (a.distance.distanceKm !== b.distance.distanceKm) {
+          return a.distance.distanceKm - b.distance.distanceKm;
+        }
+      } else if (distanceMode === 'terjauh') {
+        // Wilayah belum terdeteksi diletakkan di urutan terakhir agar tidak mengganggu urutan terjauh nyata
+        const kmA = a.distance.zona === 'unknown' ? -1 : a.distance.distanceKm;
+        const kmB = b.distance.zona === 'unknown' ? -1 : b.distance.distanceKm;
+        if (kmA !== kmB) {
+          return kmB - kmA;
+        }
+      } else {
+        // Mode abjad / nomor pendaftaran
+        const noA = String(a.raw.nomorPendaftaran || '');
+        const noB = String(b.raw.nomorPendaftaran || '');
+        if (noA !== noB) return noA.localeCompare(noB, 'id', { numeric: true });
+      }
+      return String(a.raw.namaLengkap || '').localeCompare(String(b.raw.namaLengkap || ''), 'id');
+    });
+
+    // 3. Bagi peserta secara MERATA ke jumlah Sesi
+    const totalN = enriched.length;
+    const S = sessions.length;
+    const E = normalizedExaminers.length;
+    const basePerSession = Math.floor(totalN / S);
+    const remainderSessions = totalN % S;
+
+    const result: MappedApplicant[] = [];
+    let cursor = 0;
+
+    for (let sIdx = 0; sIdx < S; sIdx++) {
+      const quota = basePerSession + (sIdx < remainderSessions ? 1 : 0);
+      const sessionSlice = enriched.slice(cursor, cursor + quota);
+      cursor += quota;
+
+      // 4. Di dalam tiap Sesi, bagi MERATA ke seluruh Penguji (round-robin seimbang)
+      sessionSlice.forEach((entry, localIdx) => {
+        const exIdx = localIdx % E;
+        result.push({
+          rowNumber: entry.raw.rowNumber,
+          nomorPendaftaran: entry.raw.nomorPendaftaran || '-',
+          namaLengkap: entry.raw.namaLengkap || '-',
+          jalurPendaftaran: entry.raw.jalurPendaftaran || 'Reguler',
+          asalSekolah: entry.raw.asalSekolah || '-',
+          alamatLengkap: entry.raw.alamatLengkap || '-',
+          alamatSekolahAsal: entry.raw.alamatSekolahAsal || '',
+          nomorWaAyah: entry.raw.nomorWaAyah || '',
+          nomorWaIbu: entry.raw.nomorWaIbu || '',
+          distance: entry.distance,
+          sesiIndex: sIdx,
+          examinerIndex: exIdx,
+        });
+      });
+    }
+
+    // Urutkan tampilan pratinjau: Sesi -> Penguji -> Jarak / Nama
+    result.sort((a, b) => {
+      if (a.sesiIndex !== b.sesiIndex) return a.sesiIndex - b.sesiIndex;
+      if (a.examinerIndex !== b.examinerIndex) return a.examinerIndex - b.examinerIndex;
+      return a.namaLengkap.localeCompare(b.namaLengkap, 'id');
+    });
+
+    setMappedList(result);
+    setFilterPreviewSesi('all');
+    setFilterPreviewExaminer('all');
+    setSearchPreview('');
+    setStep('preview');
+  };
+
+  // Simpan massal ke Database SPMB + simpan template konfigurasi
+  const handleSaveToDatabase = async () => {
+    if (mappedList.length === 0) return;
+
+    const confirm = await Swal.fire({
+      title: 'Terapkan Jadwal Tes Massal?',
+      html: `
+        <div style="text-align: left; font-size: 0.9rem; line-height: 1.5;">
+          Sistem akan memperbarui jadwal tes untuk <strong>${mappedList.length} calon siswa</strong> pada:
+          <ul style="margin: 8px 0 0; padding-left: 18px;">
+            <li><strong>Tanggal:</strong> ${escHtml(formatTanggalTesIndo(tanggalTes))}</li>
+            <li><strong>Jumlah Sesi:</strong> ${sessions.length} Sesi</li>
+            <li><strong>Jumlah Penguji:</strong> ${examiners.length} Penguji</li>
+          </ul>
+          <p style="margin: 10px 0 0; font-size: 0.82rem; color: #64748b;">
+            Jadwal baru akan langsung tampil di tabel Rekap Pendaftar dan di Portal SPMB masing-masing wali santri.
+          </p>
+        </div>
+      `,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Ya, Simpan Sekarang',
+      cancelButtonText: 'Periksa Lagi',
+      confirmButtonColor: '#059669',
+    });
+
+    if (!confirm.isConfirmed) return;
+
+    setIsSaving(true);
+    try {
+      const tglLabel = formatTanggalTesIndo(tanggalTes);
+      const assignments = mappedList.map(item => {
+        const sesi = sessions[item.sesiIndex] || sessions[0];
+        const ex = examiners[item.examinerIndex] || examiners[0];
+        return {
+          id: item.rowNumber,
+          jadwalTes: buildScheduleString(item),
+          detailJadwalTes: {
+            tanggal: tanggalTes,
+            tanggalLabel: tglLabel,
+            lokasi: lokasiUmum,
+            sesi: sesi?.label || `Sesi ${item.sesiIndex + 1}`,
+            sesiIndex: item.sesiIndex + 1,
+            jam: sesi ? formatJamSesi(sesi) : '',
+            penguji: ex?.nama || `Penguji ${item.examinerIndex + 1}`,
+            ruang: ex?.ruang || `Ruang ${item.examinerIndex + 1}`,
+            wilayahDeteksi: item.distance.detectedArea,
+            estimasiKm: item.distance.distanceKm === 9999 ? null : item.distance.distanceKm,
+          },
+        };
+      });
+
+      const res = await fetch('/api/spmb/jadwal-massal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assignments }),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Gagal menyimpan pemetaan jadwal tes');
+      }
+
+      // Simpan konfigurasi sesi & penguji terakhir agar praktis saat dibuka kembali
+      await upsertRaporConfig(
+        CONFIG_STORAGE_KEY,
+        JSON.stringify({
+          tanggalTes,
+          lokasiUmum,
+          sessions,
+          examiners,
+          distanceMode,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Jadwal Tes Berhasil Diterapkan!',
+        text: `Pemetaan sesi & penguji telah disimpan untuk ${json.updatedCount} calon siswa.`,
+        confirmButtonColor: '#059669',
+      });
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      Swal.fire('Gagal Menyimpan', err.message || 'Terjadi kesalahan jaringan', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Export Excel lengkap (Matriks + Semua Peserta + Per Sesi + Per Penguji)
+  const handleExportExcel = () => {
+    if (mappedList.length === 0) return;
+    const wb = XLSX.utils.book_new();
+    const tglLabel = formatTanggalTesIndo(tanggalTes);
+    const usedNames = new Set<string>();
+
+    const makeUniqueSheet = (raw: string) => {
+      const base = raw.replace(/[\\/?*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet';
+      if (!usedNames.has(base.toLowerCase())) {
+        usedNames.add(base.toLowerCase());
+        return base;
+      }
+      for (let n = 2; n < 999; n++) {
+        const sfx = ` (${n})`;
+        const cand = `${base.slice(0, 31 - sfx.length)}${sfx}`;
+        if (!usedNames.has(cand.toLowerCase())) {
+          usedNames.add(cand.toLowerCase());
+          return cand;
+        }
+      }
+      return base;
+    };
+
+    // 1. Sheet Ringkasan Matriks Sesi x Penguji
+    const matriksAoa: any[][] = [
+      ['MATRIKS PEMETAAN JADWAL TES SPMB'],
+      ['MTs ALMAARIF 01 SINGOSARI'],
+      [`Tanggal Tes: ${tglLabel} | Lokasi: ${lokasiUmum}`],
+      [`Jalur: ${selectedJalurs.join(', ')} | Urutan Jarak: ${distanceMode === 'terdekat' ? 'Terdekat -> Terjauh' : distanceMode === 'terjauh' ? 'Terjauh -> Terdekat' : 'Merata (No. Pendaftaran)'}`],
+      [],
+      ['Sesi', 'Waktu', ...examiners.map(e => `${e.nama} (${e.ruang})`), 'Total Sesi'],
+    ];
+
+    sessions.forEach((s, sIdx) => {
+      const rowCounts = examiners.map((_, eIdx) =>
+        mappedList.filter(m => m.sesiIndex === sIdx && m.examinerIndex === eIdx).length
+      );
+      const totalSesi = rowCounts.reduce((a, b) => a + b, 0);
+      matriksAoa.push([s.label, formatJamSesi(s), ...rowCounts, totalSesi]);
+    });
+
+    const totalPerExaminer = examiners.map((_, eIdx) =>
+      mappedList.filter(m => m.examinerIndex === eIdx).length
+    );
+    matriksAoa.push(['TOTAL KESELURUHAN', '', ...totalPerExaminer, mappedList.length]);
+
+    const wsMatriks = XLSX.utils.aoa_to_sheet(matriksAoa);
+    wsMatriks['!cols'] = [{ wch: 16 }, { wch: 20 }, ...examiners.map(() => ({ wch: 24 })), { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, wsMatriks, makeUniqueSheet('Ringkasan Matriks'));
+
+    // 2. Sheet Semua Peserta
+    const allAoa: any[][] = [
+      ['DAFTAR LENGKAP PEMETAAN JADWAL TES SPMB'],
+      [`Tanggal: ${tglLabel} | Total: ${mappedList.length} Calon Siswa`],
+      [],
+      ['No', 'No. Pendaftaran', 'Nama Calon Siswa', 'Jalur', 'Asal Sekolah', 'Wilayah & Jarak', 'Alamat Lengkap', 'Sesi', 'Jam Tes', 'Penguji', 'Ruang', 'No. WA Ortu'],
+      ...mappedList.map((m, idx) => {
+        const s = sessions[m.sesiIndex];
+        const ex = examiners[m.examinerIndex];
+        return [
+          idx + 1,
+          m.nomorPendaftaran,
+          m.namaLengkap,
+          m.jalurPendaftaran,
+          m.asalSekolah,
+          m.distance.distanceKm === 9999 ? m.distance.detectedArea : `${m.distance.detectedArea} (~${m.distance.distanceKm} km)`,
+          m.alamatLengkap,
+          s?.label || `Sesi ${m.sesiIndex + 1}`,
+          s ? formatJamSesi(s) : '-',
+          ex?.nama || `Penguji ${m.examinerIndex + 1}`,
+          ex?.ruang || '-',
+          m.nomorWaAyah || m.nomorWaIbu || '-',
+        ];
+      }),
+    ];
+    const wsAll = XLSX.utils.aoa_to_sheet(allAoa);
+    wsAll['!cols'] = [
+      { wch: 5 }, { wch: 18 }, { wch: 30 }, { wch: 16 }, { wch: 24 }, { wch: 24 },
+      { wch: 38 }, { wch: 10 }, { wch: 18 }, { wch: 26 }, { wch: 12 }, { wch: 16 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsAll, makeUniqueSheet('Semua Peserta'));
+
+    // 3. Sheet per Penguji (untuk absensi & lembar tes masing-masing penguji)
+    examiners.forEach((ex, eIdx) => {
+      const exItems = mappedList.filter(m => m.examinerIndex === eIdx);
+      const exAoa: any[][] = [
+        [`DAFTAR PESERTA TES - PENGUJI: ${ex.nama.toUpperCase()} (${ex.ruang})`],
+        [`Tanggal: ${tglLabel} | Total Peserta: ${exItems.length} Siswa`],
+        [],
+        ['No', 'Sesi', 'Jam Tes', 'No. Pendaftaran', 'Nama Calon Siswa', 'Jalur', 'Asal Sekolah', 'Wilayah', 'Nilai / Catatan', 'Paraf'],
+        ...exItems.map((m, idx) => {
+          const s = sessions[m.sesiIndex];
+          return [
+            idx + 1,
+            s?.label || `Sesi ${m.sesiIndex + 1}`,
+            s ? formatJamSesi(s) : '-',
+            m.nomorPendaftaran,
+            m.namaLengkap,
+            m.jalurPendaftaran,
+            m.asalSekolah,
+            m.distance.detectedArea,
+            '',
+            '',
+          ];
+        }),
+      ];
+      const wsEx = XLSX.utils.aoa_to_sheet(exAoa);
+      wsEx['!cols'] = [
+        { wch: 5 }, { wch: 10 }, { wch: 18 }, { wch: 18 }, { wch: 30 },
+        { wch: 16 }, { wch: 24 }, { wch: 22 }, { wch: 20 }, { wch: 12 },
+      ];
+      XLSX.utils.book_append_sheet(wb, wsEx, makeUniqueSheet(ex.nama || `Penguji ${eIdx + 1}`));
+    });
+
+    XLSX.writeFile(wb, `Pemetaan_Jadwal_Tes_SPMB_${tanggalTes}.xlsx`);
+  };
+
+  // Cetak Daftar Hadir & Jadwal per Penguji (A4 Portrait rapi)
+  const handlePrintSchedule = () => {
+    if (mappedList.length === 0) return;
+    const tglLabel = formatTanggalTesIndo(tanggalTes);
+    const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
+
+    const sheetsHtml = examiners
+      .map((ex, eIdx) => {
+        const exItems = mappedList.filter(m => m.examinerIndex === eIdx);
+        const rowsHtml =
+          exItems.length === 0
+            ? `<tr><td colspan="8" style="text-align:center; padding: 14px; color:#64748b;">Tidak ada peserta terjadwal.</td></tr>`
+            : exItems
+                .map((m, idx) => {
+                  const s = sessions[m.sesiIndex];
+                  return `
+                    <tr>
+                      <td style="text-align:center;">${idx + 1}</td>
+                      <td style="text-align:center; font-weight:700;">${escHtml(s?.label || '')}<br/><span style="font-size:7.5pt; font-weight:400;">${escHtml(s ? formatJamSesi(s) : '')}</span></td>
+                      <td style="font-family:monospace; font-size:8pt;">${escHtml(m.nomorPendaftaran)}</td>
+                      <td style="font-weight:700;">${escHtml(m.namaLengkap)}</td>
+                      <td>${escHtml(m.jalurPendaftaran)}</td>
+                      <td>${escHtml(m.asalSekolah)}</td>
+                      <td style="font-size:8pt;">${escHtml(m.distance.detectedArea)}</td>
+                      <td></td>
+                    </tr>
+                  `;
+                })
+                .join('');
+
+        return `
+          <div class="sheet">
+            <img src="${originUrl}/kop_surat_mts.png" alt="Kop Surat" style="width:100%; max-height:72px; object-fit:contain; display:block; margin:0 auto 6px;" />
+            <div style="text-align:center; margin-bottom:10px;">
+              <div style="font-size:12pt; font-weight:900; text-transform:uppercase;">DAFTAR PESERTA &amp; PRESENSI TES SPMB</div>
+              <div style="font-size:9.5pt; font-weight:700;">${escHtml(tglLabel)} &bull; ${escHtml(lokasiUmum)}</div>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:9pt; font-weight:700; margin-bottom:8px; background:#f8fafc; padding:6px 10px; border:1px solid #000;">
+              <div>Penguji: ${escHtml(ex.nama)} (${escHtml(ex.ruang)})</div>
+              <div>Total Peserta: ${exItems.length} Calon Siswa</div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:4%;">No</th>
+                  <th style="width:16%;">Sesi &amp; Jam</th>
+                  <th style="width:14%;">No. Daftar</th>
+                  <th style="width:22%; text-align:left;">Nama Calon Siswa</th>
+                  <th style="width:11%;">Jalur</th>
+                  <th style="width:14%; text-align:left;">Asal Sekolah</th>
+                  <th style="width:11%; text-align:left;">Wilayah</th>
+                  <th style="width:8%;">Paraf</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+            <div style="margin-top:22px; display:flex; justify-content:flex-end; font-size:9pt;">
+              <div style="text-align:center; min-width:210px;">
+                <div>Singosari, ${escHtml(tglLabel)}</div>
+                <div style="font-weight:700; margin-top:2px;">Penguji Tes SPMB</div>
+                <div style="height:48px;"></div>
+                <div style="font-weight:900; text-decoration:underline;">${escHtml(ex.nama)}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const win = window.open('', '_blank', 'width=1024,height=760');
+    if (!win) return;
+    win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <title>Daftar Peserta &amp; Jadwal Tes SPMB - ${escHtml(tglLabel)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    * { box-sizing: border-box; }
+    body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #000; background: #fff; font-size: 8.5pt; }
+    .sheet { page-break-after: always; break-after: page; }
+    .sheet:last-child { page-break-after: auto; break-after: auto; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8pt; }
+    th, td { border: 1px solid #000; padding: 4px 5px; word-break: break-word; }
+    th { background: #e2e8f0; font-weight: 700; text-align: center; }
+    tr { page-break-inside: avoid; }
+    thead { display: table-header-group; }
+  </style>
+</head>
+<body>${sheetsHtml}</body>
+</html>`);
+    win.document.close();
+    setTimeout(() => {
+      win.focus();
+      win.print();
+    }, 450);
+  };
+
+  // Filtered rows for preview table
+  const filteredPreview = mappedList.filter(item => {
+    if (filterPreviewSesi !== 'all' && String(item.sesiIndex) !== filterPreviewSesi) return false;
+    if (filterPreviewExaminer !== 'all' && String(item.examinerIndex) !== filterPreviewExaminer) return false;
+    if (searchPreview.trim()) {
+      const q = searchPreview.toLowerCase();
+      return (
+        item.namaLengkap.toLowerCase().includes(q) ||
+        item.nomorPendaftaran.toLowerCase().includes(q) ||
+        item.alamatLengkap.toLowerCase().includes(q) ||
+        item.distance.detectedArea.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const handleManualReassign = (rowNumber: number | string, field: 'sesiIndex' | 'examinerIndex', newVal: number) => {
+    setMappedList(prev =>
+      prev.map(item =>
+        String(item.rowNumber) === String(rowNumber) ? { ...item, [field]: newVal } : item
+      )
+    );
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9999,
+        background: 'rgba(15, 23, 42, 0.65)',
+        backdropFilter: 'blur(3px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px',
+      }}
+      onClick={onClose}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{
+          background: '#ffffff',
+          borderRadius: '16px',
+          width: '100%',
+          maxWidth: '1080px',
+          maxHeight: '92vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxShadow: '0 20px 50px rgba(15, 23, 42, 0.35)',
+        }}
+      >
+        {/* Header Modal */}
+        <div
+          style={{
+            padding: '16px 22px',
+            background: 'linear-gradient(135deg, #0e7490 0%, #0369a1 100%)',
+            color: '#ffffff',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <i className="fas fa-calendar-check"></i>
+              Pemetaan Jadwal Tes &amp; Sesi SPMB Cerdas
+            </h2>
+            <p style={{ margin: '3px 0 0', fontSize: '0.82rem', opacity: 0.9 }}>
+              Bagi calon siswa secara merata ke setiap sesi &amp; penguji dengan prioritas jarak rumah dari MTs Almaarif 01 Singosari
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              background: 'rgba(255,255,255,0.18)',
+              border: 'none',
+              color: '#ffffff',
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '1rem',
+            }}
+          >
+            <i className="fas fa-times"></i>
+          </button>
+        </div>
+
+        {/* Step Indicator */}
+        <div
+          style={{
+            display: 'flex',
+            gap: '8px',
+            padding: '10px 22px',
+            background: '#f8fafc',
+            borderBottom: '1px solid #e2e8f0',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setStep('config')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '999px',
+                border: 'none',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: step === 'config' ? '#0284c7' : '#e2e8f0',
+                color: step === 'config' ? '#ffffff' : '#475569',
+              }}
+            >
+              1. Pengaturan Jalur, Sesi, Penguji &amp; Jarak
+            </button>
+            <i className="fas fa-chevron-right" style={{ color: '#94a3b8', fontSize: '0.75rem' }}></i>
+            <button
+              type="button"
+              disabled={mappedList.length === 0}
+              onClick={() => mappedList.length > 0 && setStep('preview')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '999px',
+                border: 'none',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                cursor: mappedList.length > 0 ? 'pointer' : 'not-allowed',
+                background: step === 'preview' ? '#059669' : '#e2e8f0',
+                color: step === 'preview' ? '#ffffff' : '#64748b',
+                opacity: mappedList.length > 0 ? 1 : 0.65,
+              }}
+            >
+              2. Hasil Pemetaan &amp; Simpan ({mappedList.length} Siswa)
+            </button>
+          </div>
+          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0369a1', background: '#e0f2fe', padding: '5px 12px', borderRadius: '999px' }}>
+            Target Terpilih: {targetApplicants.length} Calon Siswa
+          </div>
+        </div>
+
+        {/* Body Content */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px' }}>
+          {step === 'config' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              {/* 1. PILIH BEBERAPA JALUR */}
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px', background: '#ffffff' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a' }}>
+                    <span style={{ background: '#0284c7', color: '#fff', borderRadius: '6px', padding: '2px 7px', marginRight: '8px', fontSize: '0.78rem' }}>1</span>
+                    Pilih Jalur Pendaftaran (Bisa Pilih Lebih dari 1)
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedJalurs(jalurStats.map(j => j.jalur))}
+                      style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #bae6fd', background: '#e0f2fe', color: '#0369a1', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Pilih Semua
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedJalurs([])}
+                      style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #fecaca', background: '#fee2e2', color: '#dc2626', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '8px' }}>
+                  {jalurStats.map(j => {
+                    const checked = selectedJalurs.includes(j.jalur);
+                    return (
+                      <label
+                        key={j.jalur}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          padding: '9px 12px',
+                          borderRadius: '9px',
+                          border: checked ? '2px solid #0284c7' : '1.5px solid #cbd5e1',
+                          background: checked ? '#f0f9ff' : '#f8fafc',
+                          cursor: 'pointer',
+                          userSelect: 'none',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleToggleJalur(j.jalur)}
+                            style={{ width: '16px', height: '16px', accentColor: '#0284c7', cursor: 'pointer' }}
+                          />
+                          <span style={{ fontWeight: 700, fontSize: '0.84rem', color: '#1e293b' }}>{j.jalur}</span>
+                        </div>
+                        <span style={{ fontSize: '0.76rem', fontWeight: 700, background: '#ffffff', color: '#0369a1', border: '1px solid #bae6fd', padding: '2px 7px', borderRadius: '999px' }}>
+                          {onlyUnscheduled ? j.unscheduled : j.total} siswa
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginTop: '10px', fontSize: '0.82rem', color: '#475569', cursor: 'pointer', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={onlyUnscheduled}
+                    onChange={e => setOnlyUnscheduled(e.target.checked)}
+                    style={{ width: '15px', height: '15px', accentColor: '#059669' }}
+                  />
+                  Hanya sertakan calon siswa yang <strong>belum memiliki jadwal tes</strong>
+                </label>
+              </div>
+
+              {/* 2. TANGGAL TES & JUMLAH SESI + @JAM */}
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px', background: '#ffffff' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a', marginBottom: '12px' }}>
+                  <span style={{ background: '#0284c7', color: '#fff', borderRadius: '6px', padding: '2px 7px', marginRight: '8px', fontSize: '0.78rem' }}>2</span>
+                  Tanggal Jadwal Tes &amp; Pembagian Sesi (@Jam)
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                      Tanggal Pelaksanaan Tes *
+                    </label>
+                    <input
+                      type="date"
+                      value={tanggalTes}
+                      onChange={e => setTanggalTes(e.target.value)}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600, boxSizing: 'border-box' }}
+                    />
+                    <small style={{ color: '#0369a1', fontSize: '0.76rem', fontWeight: 600 }}>
+                      {formatTanggalTesIndo(tanggalTes)}
+                    </small>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                      Jumlah Sesi (1 - 10)
+                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleChangeJumlahSesi(jumlahSesi - 1)}
+                        style={{ width: '36px', height: '36px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        -
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={jumlahSesi}
+                        onChange={e => handleChangeJumlahSesi(parseInt(e.target.value, 10))}
+                        style={{ width: '70px', textAlign: 'center', padding: '8px', borderRadius: '8px', border: '1.5px solid #0284c7', fontWeight: 800, fontSize: '0.95rem' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleChangeJumlahSesi(jumlahSesi + 1)}
+                        style={{ width: '36px', height: '36px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        +
+                      </button>
+                      <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                        (~{jumlahSesi > 0 ? Math.ceil(targetApplicants.length / jumlahSesi) : 0} siswa/sesi)
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                      Lokasi Tes (untuk Cetak/Excel)
+                    </label>
+                    <input
+                      type="text"
+                      value={lokasiUmum}
+                      onChange={e => setLokasiUmum(e.target.value)}
+                      placeholder="MTs Almaarif 01 Singosari"
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.86rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+
+                {/* Daftar @Jam per Sesi */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '8px' }}>
+                  {sessions.map((s, idx) => (
+                    <div
+                      key={s.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={s.label}
+                        onChange={e =>
+                          setSessions(prev =>
+                            prev.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it))
+                          )
+                        }
+                        style={{ width: '74px', padding: '5px 7px', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.82rem', background: '#e0f2fe', color: '#0369a1' }}
+                      />
+                      <input
+                        type="text"
+                        value={s.jamMulai}
+                        onChange={e =>
+                          setSessions(prev =>
+                            prev.map((it, i) => (i === idx ? { ...it, jamMulai: e.target.value } : it))
+                          )
+                        }
+                        placeholder="07.30"
+                        style={{ width: '72px', padding: '5px 7px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', textAlign: 'center', fontWeight: 600 }}
+                      />
+                      <span style={{ color: '#64748b', fontWeight: 700 }}>–</span>
+                      <input
+                        type="text"
+                        value={s.jamSelesai}
+                        onChange={e =>
+                          setSessions(prev =>
+                            prev.map((it, i) => (i === idx ? { ...it, jamSelesai: e.target.value } : it))
+                          )
+                        }
+                        placeholder="08.30"
+                        style={{ width: '72px', padding: '5px 7px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', textAlign: 'center', fontWeight: 600 }}
+                      />
+                      <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 700 }}>WIB</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. JUMLAH PENGUJI BESERTA NAMANYA */}
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px', background: '#ffffff' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a' }}>
+                    <span style={{ background: '#0284c7', color: '#fff', borderRadius: '6px', padding: '2px 7px', marginRight: '8px', fontSize: '0.78rem' }}>3</span>
+                    Jumlah Penguji &amp; Nama Penguji
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155' }}>Jumlah Penguji:</span>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeJumlahPenguji(jumlahPenguji - 1)}
+                      style={{ width: '32px', height: '32px', borderRadius: '7px', border: '1px solid #cbd5e1', background: '#f1f5f9', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={jumlahPenguji}
+                      onChange={e => handleChangeJumlahPenguji(parseInt(e.target.value, 10))}
+                      style={{ width: '60px', textAlign: 'center', padding: '6px', borderRadius: '7px', border: '1.5px solid #7c3aed', fontWeight: 800 }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleChangeJumlahPenguji(jumlahPenguji + 1)}
+                      style={{ width: '32px', height: '32px', borderRadius: '7px', border: '1px solid #cbd5e1', background: '#f1f5f9', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <datalist id="spmb-examiner-guru-list">
+                  {guruSuggestions.map(g => (
+                    <option key={g} value={g} />
+                  ))}
+                </datalist>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: '8px' }}>
+                  {examiners.map((ex, idx) => (
+                    <div
+                      key={ex.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        background: '#faf5ff',
+                        border: '1px solid #e9d5ff',
+                      }}
+                    >
+                      <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#7c3aed', minWidth: '22px' }}>#{idx + 1}</span>
+                      <input
+                        type="text"
+                        list="spmb-examiner-guru-list"
+                        value={ex.nama}
+                        onChange={e =>
+                          setExaminers(prev =>
+                            prev.map((it, i) => (i === idx ? { ...it, nama: e.target.value } : it))
+                          )
+                        }
+                        placeholder={`Ketik / pilih nama Penguji ${idx + 1}...`}
+                        style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', background: '#ffffff' }}
+                      />
+                      <input
+                        type="text"
+                        value={ex.ruang}
+                        onChange={e =>
+                          setExaminers(prev =>
+                            prev.map((it, i) => (i === idx ? { ...it, ruang: e.target.value } : it))
+                          )
+                        }
+                        placeholder="Ruang"
+                        style={{ width: '78px', padding: '6px 7px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', background: '#ffffff', textAlign: 'center', fontWeight: 600 }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 4. STRATEGI PEMBAGIAN JARAK RUMAH */}
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px', background: '#ffffff' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a', marginBottom: '10px' }}>
+                  <span style={{ background: '#0284c7', color: '#fff', borderRadius: '6px', padding: '2px 7px', marginRight: '8px', fontSize: '0.78rem' }}>4</span>
+                  Strategi Pembagian Sesi Berdasarkan Jarak Rumah (Acuan: MTs Almaarif 01 Singosari)
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px', marginBottom: '12px' }}>
+                  {[
+                    {
+                      id: 'terdekat' as DistanceMode,
+                      icon: 'fa-map-marker-alt',
+                      title: 'Terdekat → Terjauh (Rekomendasi)',
+                      desc: 'Sesi 1 diisi rumah terdekat (Singosari–Malang Utara), sesi berikutnya makin jauh (Malang Raya → Pasuruan → Luar Kota).',
+                      accent: '#059669',
+                      bg: '#ecfdf5',
+                    },
+                    {
+                      id: 'terjauh' as DistanceMode,
+                      icon: 'fa-route',
+                      title: 'Terjauh → Terdekat',
+                      desc: 'Sesi 1 diisi calon siswa dari luar kota / terjauh terlebih dahulu, sesi terakhir diisi wilayah Singosari–Malang.',
+                      accent: '#d97706',
+                      bg: '#fffbeb',
+                    },
+                    {
+                      id: 'abjad' as DistanceMode,
+                      icon: 'fa-sort-alpha-down',
+                      title: 'Urutan Nomor Pendaftaran / Abjad',
+                      desc: 'Pembagian merata ke semua sesi & penguji tanpa mengurutkan berdasarkan jarak alamat rumah.',
+                      accent: '#475569',
+                      bg: '#f8fafc',
+                    },
+                  ].map(opt => {
+                    const active = distanceMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDistanceMode(opt.id)}
+                        style={{
+                          textAlign: 'left',
+                          padding: '11px 13px',
+                          borderRadius: '10px',
+                          border: active ? `2px solid ${opt.accent}` : '1.5px solid #cbd5e1',
+                          background: active ? opt.bg : '#ffffff',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '0.85rem', color: active ? opt.accent : '#1e293b', marginBottom: '4px' }}>
+                          <i className={`fas ${opt.icon}`}></i>
+                          <span>{opt.title}</span>
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: '#475569', lineHeight: 1.4 }}>{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Deteksi Ringkasan Sebaran Jarak Peserta Terpilih */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '10px 12px', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1', fontSize: '0.76rem', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 700, color: '#334155', marginRight: '4px' }}>Deteksi Jarak Otomatis ({targetApplicants.length} siswa):</span>
+                  <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                    Singosari (0-5km): {distancePreviewStats.ring1}
+                  </span>
+                  <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                    Sekitar Singosari (6-12km): {distancePreviewStats.ring2}
+                  </span>
+                  <span style={{ background: '#eef2ff', color: '#4338ca', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                    Malang Raya (13-30km): {distancePreviewStats.ring3}
+                  </span>
+                  <span style={{ background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                    Pasuruan/Malang Sel.: {distancePreviewStats.ring4}
+                  </span>
+                  <span style={{ background: '#ffedd5', color: '#c2410c', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                    Luar Malang Raya: {distancePreviewStats.ring5 + distancePreviewStats.ring6}
+                  </span>
+                  {distancePreviewStats.unknown > 0 && (
+                    <span style={{ background: '#e2e8f0', color: '#475569', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                      Lainnya: {distancePreviewStats.unknown}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* STEP 2: PRATINJAU HASIL PEMETAAN */
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* Ringkasan Matriks Kartu Per Sesi */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '10px' }}>
+                {sessions.map((s, sIdx) => {
+                  const sItems = mappedList.filter(m => m.sesiIndex === sIdx);
+                  const knownKms = sItems.filter(m => m.distance.distanceKm < 9000).map(m => m.distance.distanceKm);
+                  const avgKm = knownKms.length > 0 ? (knownKms.reduce((a, b) => a + b, 0) / knownKms.length).toFixed(1) : '-';
+                  return (
+                    <div
+                      key={s.id}
+                      style={{
+                        border: '1.5px solid #bae6fd',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        background: '#f0f9ff',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                        <strong style={{ color: '#0369a1', fontSize: '0.9rem' }}>{s.label}</strong>
+                        <span style={{ background: '#0284c7', color: '#fff', fontSize: '0.74rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px' }}>
+                          {sItems.length} Siswa
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: '#334155', fontWeight: 600 }}>
+                        <i className="far fa-clock"></i> {formatJamSesi(s)}
+                      </div>
+                      <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: '3px' }}>
+                        Rata-rata jarak: <strong>~{avgKm} km</strong>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px' }}>
+                        {examiners.map((ex, eIdx) => {
+                          const cnt = sItems.filter(m => m.examinerIndex === eIdx).length;
+                          return (
+                            <span
+                              key={ex.id}
+                              style={{
+                                fontSize: '0.7rem',
+                                background: '#ffffff',
+                                border: '1px solid #cbd5e1',
+                                padding: '2px 6px',
+                                borderRadius: '6px',
+                                color: '#334155',
+                                fontWeight: 600,
+                              }}
+                            >
+                              {ex.nama.split(' ')[0]}: <strong>{cnt}</strong>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Filter Bar Pratinjau */}
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    value={searchPreview}
+                    onChange={e => setSearchPreview(e.target.value)}
+                    placeholder="Cari nama / wilayah..."
+                    style={{ padding: '6px 10px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.82rem', minWidth: '180px' }}
+                  />
+                  <select
+                    value={filterPreviewSesi}
+                    onChange={e => setFilterPreviewSesi(e.target.value)}
+                    style={{ padding: '6px 10px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.82rem', background: '#ffffff' }}
+                  >
+                    <option value="all">Semua Sesi ({mappedList.length})</option>
+                    {sessions.map((s, idx) => (
+                      <option key={s.id} value={String(idx)}>
+                        {s.label} ({formatJamSesi(s)})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={filterPreviewExaminer}
+                    onChange={e => setFilterPreviewExaminer(e.target.value)}
+                    style={{ padding: '6px 10px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.82rem', background: '#ffffff' }}
+                  >
+                    <option value="all">Semua Penguji</option>
+                    {examiners.map((ex, idx) => (
+                      <option key={ex.id} value={String(idx)}>
+                        {ex.nama} ({ex.ruang})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    style={{ padding: '6px 12px', borderRadius: '7px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    <i className="fas fa-file-excel"></i> Export Excel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintSchedule}
+                    style={{ padding: '6px 12px', borderRadius: '7px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    <i className="fas fa-print"></i> Cetak Daftar Hadir Penguji
+                  </button>
+                </div>
+              </div>
+
+              {/* Tabel Hasil Pemetaan (bisa pindah Sesi/Penguji manual sebelum simpan) */}
+              <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                  <thead>
+                    <tr style={{ background: '#f1f5f9', color: '#334155', textAlign: 'left' }}>
+                      <th style={{ padding: '8px 10px', width: '40px', textAlign: 'center' }}>No</th>
+                      <th style={{ padding: '8px 10px' }}>Calon Siswa</th>
+                      <th style={{ padding: '8px 10px' }}>Jalur</th>
+                      <th style={{ padding: '8px 10px' }}>Wilayah &amp; Estimasi Jarak</th>
+                      <th style={{ padding: '8px 10px', width: '185px' }}>Sesi &amp; Jam</th>
+                      <th style={{ padding: '8px 10px', width: '195px' }}>Penguji &amp; Ruang</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPreview.map((item, idx) => (
+                      <tr key={String(item.rowNumber)} style={{ borderTop: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
+                        <td style={{ padding: '7px 10px', textAlign: 'center', color: '#94a3b8', fontWeight: 700 }}>{idx + 1}</td>
+                        <td style={{ padding: '7px 10px' }}>
+                          <div style={{ fontWeight: 700, color: '#0f172a' }}>{item.namaLengkap}</div>
+                          <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                            {item.nomorPendaftaran} &bull; {item.asalSekolah}
+                          </div>
+                        </td>
+                        <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>
+                          <span style={{ background: '#f1f5f9', color: '#334155', padding: '2px 7px', borderRadius: '6px', fontWeight: 700, fontSize: '0.74rem' }}>
+                            {item.jalurPendaftaran}
+                          </span>
+                        </td>
+                        <td style={{ padding: '7px 10px' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              background: item.distance.badgeBg,
+                              color: item.distance.badgeColor,
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontWeight: 700,
+                              fontSize: '0.73rem',
+                            }}
+                          >
+                            {item.distance.detectedArea}
+                            {item.distance.distanceKm < 9000 ? ` (~${item.distance.distanceKm} km)` : ''}
+                          </span>
+                          <div
+                            style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '2px', maxWidth: '230px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            title={item.alamatLengkap}
+                          >
+                            {item.alamatLengkap}
+                          </div>
+                        </td>
+                        <td style={{ padding: '7px 10px' }}>
+                          <select
+                            value={item.sesiIndex}
+                            onChange={e => handleManualReassign(item.rowNumber, 'sesiIndex', Number(e.target.value))}
+                            style={{ width: '100%', padding: '5px 7px', borderRadius: '6px', border: '1px solid #bae6fd', background: '#f0f9ff', color: '#0369a1', fontWeight: 700, fontSize: '0.76rem' }}
+                          >
+                            {sessions.map((s, sIdx) => (
+                              <option key={s.id} value={sIdx}>
+                                {s.label} ({formatJamSesi(s)})
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td style={{ padding: '7px 10px' }}>
+                          <select
+                            value={item.examinerIndex}
+                            onChange={e => handleManualReassign(item.rowNumber, 'examinerIndex', Number(e.target.value))}
+                            style={{ width: '100%', padding: '5px 7px', borderRadius: '6px', border: '1px solid #e9d5ff', background: '#faf5ff', color: '#6d28d9', fontWeight: 700, fontSize: '0.76rem' }}
+                          >
+                            {examiners.map((ex, eIdx) => (
+                              <option key={ex.id} value={eIdx}>
+                                {ex.nama} ({ex.ruang})
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Modal */}
+        <div
+          style={{
+            padding: '12px 22px',
+            borderTop: '1px solid #e2e8f0',
+            background: '#f8fafc',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          {step === 'config' ? (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                style={{ padding: '9px 16px', borderRadius: '9px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#475569', fontWeight: 700, fontSize: '0.86rem', cursor: 'pointer' }}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleGenerate}
+                disabled={targetApplicants.length === 0}
+                style={{
+                  padding: '10px 22px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  background: targetApplicants.length === 0 ? '#94a3b8' : 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.88rem',
+                  cursor: targetApplicants.length === 0 ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)',
+                }}
+              >
+                <i className="fas fa-magic"></i>
+                Generate Pemetaan Jadwal ({targetApplicants.length} Siswa)
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setStep('config')}
+                disabled={isSaving}
+                style={{ padding: '9px 16px', borderRadius: '9px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', fontWeight: 700, fontSize: '0.86rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <i className="fas fa-arrow-left"></i> Ubah Pengaturan
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveToDatabase}
+                disabled={isSaving}
+                style={{
+                  padding: '10px 22px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  background: isSaving ? '#94a3b8' : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.88rem',
+                  cursor: isSaving ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  boxShadow: '0 4px 12px rgba(5, 150, 105, 0.3)',
+                }}
+              >
+                {isSaving ? (
+                  <>
+                    <i className="fas fa-spinner fa-spin"></i> Menyimpan ke Database...
+                  </>
+                ) : (
+                  <>
+                    <i className="fas fa-save"></i> Simpan &amp; Terapkan ke {mappedList.length} Siswa
+                  </>
+                )}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

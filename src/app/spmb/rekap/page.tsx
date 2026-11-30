@@ -8,6 +8,7 @@ import ModalAturJalur from '../components/ModalAturJalur';
 import ModalPengumumanSpmb from '../components/ModalPengumumanSpmb';
 import ModalDaftarUlang from '../components/ModalDaftarUlang';
 import ModalMasterSekolah from '../components/ModalMasterSekolah';
+import ModalPemetaanJadwalTes from '../components/ModalPemetaanJadwalTes';
 import MonitoringSpmb, { getApplicantLocation, CANONICAL_NPSN_MAP, inferNpsnFromName } from '../components/MonitoringSpmb';
 import LoadingScreen from '@/components/LoadingScreen';
 
@@ -28,6 +29,7 @@ export default function RekapSpmb() {
   const [showPengumumanModal, setShowPengumumanModal] = useState(false);
   const [showDaftarUlangModal, setShowDaftarUlangModal] = useState(false);
   const [showMasterSekolahModal, setShowMasterSekolahModal] = useState(false);
+  const [showPemetaanJadwalModal, setShowPemetaanJadwalModal] = useState(false);
   const [selectedForDaftarUlang, setSelectedForDaftarUlang] = useState<any | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -728,70 +730,8 @@ export default function RekapSpmb() {
     }
   };
 
-  const handleAturJadwalMassal = async () => {
-    const jalurs = Array.from(new Set(data.map(d => d.jalurPendaftaran).filter(Boolean)));
-    const jalurOptions = ['Semua Jalur', ...jalurs];
-    const optionsHtml = jalurOptions.map(j => `<option value="${j}">${j}</option>`).join('');
-
-    const { value: formValues } = await Swal.fire({
-      title: 'Atur Jadwal Tes Massal',
-      html: `
-        <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 14px;">
-          Atur jadwal tes / observasi serentak untuk pendaftar pada jalur yang dipilih:
-        </div>
-        <div style="text-align: left; margin-bottom: 12px;">
-          <label style="display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; color: #1e293b;">Pilih Target Jalur:</label>
-          <select id="swal-target-jalur" class="swal2-input" style="width: 100%; margin: 0; padding: 8px 12px; font-size: 13.5px; border-radius: 8px; box-sizing: border-box;">
-            ${optionsHtml}
-          </select>
-        </div>
-        <div style="text-align: left;">
-          <label style="display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; color: #1e293b;">Jadwal & Waktu Tes:</label>
-          <input id="swal-jadwal-input" class="swal2-input" placeholder="Contoh: Sabtu, 24 Mei 2026, Pukul 08.00 WIB (Ruang 1)" style="width: 100%; margin: 0; padding: 8px 12px; font-size: 13.5px; border-radius: 8px; box-sizing: border-box;" />
-        </div>
-      `,
-      focusConfirm: false,
-      showCancelButton: true,
-      confirmButtonText: 'Terapkan Jadwal',
-      cancelButtonText: 'Batal',
-      confirmButtonColor: '#0284c7',
-      cancelButtonColor: '#94a3b8',
-      preConfirm: () => {
-        const targetJalur = (document.getElementById('swal-target-jalur') as HTMLSelectElement)?.value;
-        const jadwalTes = (document.getElementById('swal-jadwal-input') as HTMLInputElement)?.value;
-        return { targetJalur, jadwalTes: jadwalTes ? jadwalTes.trim() : '' };
-      }
-    });
-
-    if (formValues) {
-      try {
-        Swal.fire({
-          title: 'Menerapkan Jadwal...',
-          allowOutsideClick: false,
-          didOpen: () => Swal.showLoading()
-        });
-
-        const res = await fetch('/api/spmb/jadwal-massal', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formValues)
-        });
-
-        const resJson = await res.json();
-        if (resJson.success) {
-          Swal.fire({
-            icon: 'success',
-            title: 'Berhasil!',
-            text: `Jadwal tes berhasil diperbarui untuk ${resJson.updatedCount} siswa (${formValues.targetJalur}).`
-          });
-          fetchData();
-        } else {
-          Swal.fire('Gagal', resJson.error || 'Gagal menerapkan jadwal', 'error');
-        }
-      } catch (err: any) {
-        Swal.fire('Error', 'Gagal menghubungi server', 'error');
-      }
-    }
+  const handleAturJadwalMassal = () => {
+    setShowPemetaanJadwalModal(true);
   };
 
   const handleKelulusanMassal = async () => {
@@ -2490,6 +2430,14 @@ export default function RekapSpmb() {
       <ModalMasterSekolah
         isOpen={showMasterSekolahModal}
         onClose={() => setShowMasterSekolahModal(false)}
+      />
+
+      {/* Modal Pemetaan Jadwal Tes & Sesi Cerdas */}
+      <ModalPemetaanJadwalTes
+        isOpen={showPemetaanJadwalModal}
+        onClose={() => setShowPemetaanJadwalModal(false)}
+        applicants={data}
+        onSaved={() => fetchData()}
       />
 
       {/* Modal Validasi & Kelola Daftar Ulang */}
