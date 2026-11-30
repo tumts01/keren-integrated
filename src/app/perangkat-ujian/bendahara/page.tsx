@@ -937,15 +937,21 @@ export default function BendaharaPerangkatUjian() {
                 <tr key={t}>
                   <td style={{ padding: '10px 4px', textAlign: 'center' }}>{i + 1}</td>
                   <td style={{ padding: '10px 4px', fontWeight: 500 }}>{t}</td>
-                  {columns.map(col => (
-                    <td key={col.id} style={{ padding: '10px 4px', textAlign: 'center' }}>
-                      {col.inputType === 'direct' 
-                        ? formatRupiah(dataMap[t]?.[col.id] || 0)
-                        : (dataMap[t]?.[col.id] || '')}
-                    </td>
-                  ))}
+                  {columns.map(col => {
+                    const val = dataMap[t]?.[col.id] || 0;
+                    return (
+                      <td key={col.id} style={{ padding: '10px 4px', textAlign: 'center' }}>
+                        {col.inputType === 'direct'
+                          ? (val === 0 ? '-' : formatRupiah(val))
+                          : (val === 0 ? '-' : val)}
+                      </td>
+                    );
+                  })}
                   <td style={{ padding: '10px 4px', textAlign: 'right', fontWeight: 'bold' }}>
-                    {formatRupiah(calculateTotalRow(t))}
+                    {(() => {
+                      const totalRow = calculateTotalRow(t);
+                      return totalRow === 0 ? '-' : formatRupiah(totalRow);
+                    })()}
                   </td>
                   <td style={{ padding: '10px 4px', position: 'relative', height: '45px' }}>
                     <div style={{ position: 'absolute', top: '6px', left: i % 2 === 0 ? '6px' : '40px', fontSize: '11px' }}>
@@ -956,13 +962,21 @@ export default function BendaharaPerangkatUjian() {
               ))}
               <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}>
                 <td colSpan={2} style={{ padding: '8px 4px', textAlign: 'right' }}>TOTAL KESELURUHAN</td>
-                {columns.map(col => (
-                  <td key={col.id} style={{ padding: '8px 4px', textAlign: 'center' }}>
-                    {col.inputType === 'direct' ? formatRupiah(calculateTotalColumn(col.id)) : calculateTotalColumn(col.id)}
-                  </td>
-                ))}
+                {columns.map(col => {
+                  const totalCol = calculateTotalColumn(col.id);
+                  return (
+                    <td key={col.id} style={{ padding: '8px 4px', textAlign: 'center' }}>
+                      {col.inputType === 'direct'
+                        ? (totalCol === 0 ? '-' : formatRupiah(totalCol))
+                        : (totalCol === 0 ? '-' : totalCol)}
+                    </td>
+                  );
+                })}
                 <td style={{ padding: '8px 4px', textAlign: 'right' }}>
-                  {formatRupiah(teachers.reduce((acc, t) => acc + calculateTotalRow(t), 0))}
+                  {(() => {
+                    const grandTotal = teachers.reduce((acc, t) => acc + calculateTotalRow(t), 0);
+                    return grandTotal === 0 ? '-' : formatRupiah(grandTotal);
+                  })()}
                 </td>
                 <td></td>
               </tr>
