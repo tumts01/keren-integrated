@@ -107,6 +107,74 @@ function escHtml(val: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+interface ParsedSavedDetail {
+  tanggal: string;
+  tanggalLabel: string;
+  lokasi: string;
+  sesi: string;
+  sesiIndex: number;
+  jam: string;
+  penguji: string;
+  ruang: string;
+}
+
+function parseSavedScheduleDetail(applicant: any): ParsedSavedDetail | null {
+  const d = applicant?.detailJadwalTes;
+  if (d && typeof d === 'object' && (d.sesi || d.penguji)) {
+    const sesiStr = String(d.sesi || '').trim() || `Sesi ${d.sesiIndex || 1}`;
+    const numMatch = sesiStr.match(/\d+/);
+    const sesiIdx = Number(d.sesiIndex) || (numMatch ? Number(numMatch[0]) : 1);
+    return {
+      tanggal: String(d.tanggal || '').trim(),
+      tanggalLabel: String(d.tanggalLabel || '').trim() || formatTanggalTesIndo(String(d.tanggal || '')),
+      lokasi: String(d.lokasi || 'MTs Almaarif 01 Singosari').trim(),
+      sesi: sesiStr,
+      sesiIndex: sesiIdx,
+      jam: String(d.jam || '').trim(),
+      penguji: String(d.penguji || 'Penguji 1').trim(),
+      ruang: String(d.ruang || '').trim(),
+    };
+  }
+
+  // Fallback: parsing dari string jadwalTes format "Tanggal | Sesi X (Jam) | Penguji: Nama (Ruang)"
+  const raw = String(applicant?.jadwalTes || '').trim();
+  if (!raw || !raw.includes('|')) return null;
+  const m = raw.match(/^([^|]+)\|\s*([^|(]+?)\s*\(([^)]+)\)\s*\|\s*Penguji:\s*(.+?)(?:\s*\(([^)]+)\))?\s*$/i);
+  if (!m) return null;
+  const sesiStr = m[2].trim();
+  const numMatch = sesiStr.match(/\d+/);
+  return {
+    tanggal: '',
+    tanggalLabel: m[1].trim(),
+    lokasi: 'MTs Almaarif 01 Singosari',
+    sesi: sesiStr,
+    sesiIndex: numMatch ? Number(numMatch[0]) : 1,
+    jam: m[3].trim(),
+    penguji: m[4].trim(),
+    ruang: (m[5] || '').trim(),
+  };
+}
+
+function parseJamRange(jamStr: string): [string, string] {
+  const cleaned = (jamStr || '').replace(/WIB/gi, '').trim();
+  const parts = cleaned.split(/\s*[-–]\s*/);
+  if (parts.length >= 2) {
+    return [parts[0].trim(), parts[1].trim()];
+  }
+  return [cleaned || '07.30', ''];
+}
+
+interface ExportOverridePayload {
+  mappedList: MappedApplicant[];
+  sessions: SessionDef[];
+  examiners: ExaminerDef[];
+  tanggalTes: string;
+  tanggalLabel?: string;
+  lokasiUmum: string;
+  jalurs?: string[];
+  modeLabel?: string;
+}
+
 export default function ModalPemetaanJadwalTes({
   isOpen,
   onClose,
@@ -114,6 +182,9 @@ export default function ModalPemetaanJadwalTes({
   onSaved,
 }: ModalPemetaanJadwalTesProps) {
   const [step, setStep] = useState<'config' | 'preview'>('config');
+  const [previewSource, setPreviewSource] = useState<'generated' | 'saved'>('generated');
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [selectedSavedDate, setSelectedSavedDate] = useState<string>('all');
 
   // Step 1: Jalur
   const [selectedJalurs, setSelectedJalurs] = useState<string[]>([]);
@@ -144,6 +215,31 @@ export default function ModalPemetaanJadwalTes({
   const [searchPreview, setSearchPreview] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
+  // Deteksi peserta yang sudah memiliki hasil pemetaan jadwal tes tersimpan di database
+  const savedScheduleEntries = useMemo(() => {
+    const list: Array<{ applicant: any; detail: ParsedSavedDetail }> = [];
+    for (const a of applicants) {
+      const detail = parseSavedScheduleDetail(a);
+      if (detail) list.push({ applicant: a, detail });
+    }
+    return list;
+  }, [applicants]);
+
+  const savedDateOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const item of savedScheduleEntries) {
+      const key = item.detail.tanggal || item.detail.tanggalLabel || 'tanpa-tanggal';
+      const label = item.detail.tanggalLabel || formatTanggalTesIndo(item.detail.tanggal) || 'Jadwal Tersimpan';
+      const prev = map.get(key);
+      if (prev) {
+        prev.count += 1;
+      } else {
+        map.set(key, { key, label, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.key.localeCompare(a.key));
+  }, [savedScheduleEntries]);
+
   // Daftar jalur unik + jumlah pendaftar per jalur
   const jalurStats = useMemo(() => {
     const counts = new Map<string, { total: number; unscheduled: number }>();
@@ -163,10 +259,13 @@ export default function ModalPemetaanJadwalTes({
   useEffect(() => {
     if (!isOpen) return;
     setStep('config');
+    setPreviewSource('generated');
+    setHasUnsavedChanges(false);
     setMappedList([]);
     setFilterPreviewSesi('all');
     setFilterPreviewExaminer('all');
     setSearchPreview('');
+    setSelectedSavedDate(savedDateOptions.length === 1 ? savedDateOptions[0].key : 'all');
 
     // Default pilih semua jalur
     if (jalurStats.length > 0) {
@@ -368,6 +467,155 @@ export default function ModalPemetaanJadwalTes({
     });
 
     setMappedList(result);
+    setPreviewSource('generated');
+    setHasUnsavedChanges(true);
+    setFilterPreviewSesi('all');
+    setFilterPreviewExaminer('all');
+    setSearchPreview('');
+    setStep('preview');
+  };
+
+  // Rekonstruksi pemetaan tersimpan dari database (detail_jadwal_tes / jadwal_tes)
+  const buildSavedPayload = (dateKey: string = selectedSavedDate): ExportOverridePayload | null => {
+    const filtered = savedScheduleEntries.filter(entry => {
+      if (dateKey === 'all') return true;
+      const k = entry.detail.tanggal || entry.detail.tanggalLabel || 'tanpa-tanggal';
+      return k === dateKey;
+    });
+    if (filtered.length === 0) return null;
+
+    // 1. Kumpulkan sesi unik (urut sesuai nomor sesi)
+    const sesiMap = new Map<string, { order: number; def: SessionDef }>();
+    filtered.forEach(({ detail }) => {
+      const key = `${detail.sesiIndex}|${detail.sesi.toLowerCase()}`;
+      if (!sesiMap.has(key)) {
+        const [mulai, selesai] = parseJamRange(detail.jam);
+        sesiMap.set(key, {
+          order: detail.sesiIndex,
+          def: {
+            id: detail.sesiIndex,
+            label: detail.sesi,
+            jamMulai: mulai,
+            jamSelesai: selesai,
+          },
+        });
+      }
+    });
+    const rebuiltSessions = Array.from(sesiMap.values())
+      .sort((a, b) => a.order - b.order || a.def.label.localeCompare(b.def.label, 'id', { numeric: true }))
+      .map((item, idx) => ({ ...item.def, id: idx + 1 }));
+
+    const sesiKeyToIdx = new Map<string, number>();
+    rebuiltSessions.forEach((s, idx) => {
+      sesiKeyToIdx.set(s.label.toLowerCase(), idx);
+    });
+
+    // 2. Kumpulkan penguji unik (prioritaskan urutan penguji dari konfigurasi terakhir jika cocok)
+    const configOrderMap = new Map<string, number>();
+    examiners.forEach((ex, idx) => {
+      const k = `${ex.nama.trim().toLowerCase()}|${ex.ruang.trim().toLowerCase()}`;
+      if (!configOrderMap.has(k)) configOrderMap.set(k, idx);
+    });
+
+    const exMap = new Map<string, { order: number; def: ExaminerDef }>();
+    filtered.forEach(({ detail }) => {
+      const nama = detail.penguji || 'Penguji 1';
+      const ruang = detail.ruang || '';
+      const key = `${nama.toLowerCase()}|${ruang.toLowerCase()}`;
+      if (!exMap.has(key)) {
+        const ruangNumMatch = ruang.match(/\d+/);
+        const order = configOrderMap.has(key)
+          ? configOrderMap.get(key)!
+          : (ruangNumMatch ? 100 + Number(ruangNumMatch[0]) : 1000 + exMap.size);
+        exMap.set(key, {
+          order,
+          def: { id: exMap.size + 1, nama, ruang: ruang || `Ruang ${exMap.size + 1}` },
+        });
+      }
+    });
+    const rebuiltExaminers = Array.from(exMap.values())
+      .sort((a, b) => a.order - b.order || a.def.nama.localeCompare(b.def.nama, 'id'))
+      .map((item, idx) => ({ ...item.def, id: idx + 1 }));
+
+    const exKeyToIdx = new Map<string, number>();
+    rebuiltExaminers.forEach((ex, idx) => {
+      exKeyToIdx.set(`${ex.nama.toLowerCase()}|${ex.ruang.toLowerCase()}`, idx);
+      // Fallback lookup tanpa ruang
+      if (!exKeyToIdx.has(ex.nama.toLowerCase())) {
+        exKeyToIdx.set(ex.nama.toLowerCase(), idx);
+      }
+    });
+
+    // 3. Petakan peserta ke indeks sesi & penguji
+    const rebuiltMapped: MappedApplicant[] = filtered.map(({ applicant, detail }) => {
+      const sIdx = sesiKeyToIdx.get(detail.sesi.toLowerCase()) ?? 0;
+      const exKey = `${(detail.penguji || 'Penguji 1').toLowerCase()}|${(detail.ruang || '').toLowerCase()}`;
+      const eIdx = exKeyToIdx.get(exKey) ?? exKeyToIdx.get((detail.penguji || '').toLowerCase()) ?? 0;
+      return {
+        rowNumber: applicant.rowNumber,
+        nomorPendaftaran: applicant.nomorPendaftaran || '-',
+        namaLengkap: applicant.namaLengkap || '-',
+        jalurPendaftaran: applicant.jalurPendaftaran || 'Reguler',
+        asalSekolah: applicant.asalSekolah || '-',
+        alamatLengkap: applicant.alamatLengkap || '-',
+        alamatSekolahAsal: applicant.alamatSekolahAsal || '',
+        nomorWaAyah: applicant.nomorWaAyah || '',
+        nomorWaIbu: applicant.nomorWaIbu || '',
+        distance: estimateApplicantDistance(applicant.alamatLengkap, applicant.alamatSekolahAsal),
+        sesiIndex: sIdx,
+        examinerIndex: eIdx,
+      };
+    });
+
+    rebuiltMapped.sort((a, b) => {
+      if (a.sesiIndex !== b.sesiIndex) return a.sesiIndex - b.sesiIndex;
+      if (a.examinerIndex !== b.examinerIndex) return a.examinerIndex - b.examinerIndex;
+      return a.namaLengkap.localeCompare(b.namaLengkap, 'id');
+    });
+
+    const firstDetail = filtered[0].detail;
+    const distinctJalurs = Array.from(new Set(rebuiltMapped.map(m => m.jalurPendaftaran).filter(Boolean)));
+
+    return {
+      mappedList: rebuiltMapped,
+      sessions: rebuiltSessions,
+      examiners: rebuiltExaminers,
+      tanggalTes: firstDetail.tanggal || tanggalTes,
+      tanggalLabel: firstDetail.tanggalLabel || formatTanggalTesIndo(firstDetail.tanggal || tanggalTes),
+      lokasiUmum: firstDetail.lokasi || lokasiUmum || 'MTs Almaarif 01 Singosari',
+      jalurs: distinctJalurs,
+      modeLabel: 'Hasil Tersimpan di Database',
+    };
+  };
+
+  const handleLoadSavedSchedule = (
+    dateKey: string = selectedSavedDate,
+    action: 'view' | 'excel' | 'print' = 'view'
+  ) => {
+    const payload = buildSavedPayload(dateKey);
+    if (!payload) {
+      Swal.fire('Belum Ada Jadwal', 'Belum ada hasil pemetaan jadwal tes yang tersimpan di database.', 'info');
+      return;
+    }
+
+    if (action === 'excel') {
+      handleExportExcel(payload);
+      return;
+    }
+    if (action === 'print') {
+      handlePrintSchedule(payload);
+      return;
+    }
+
+    if (payload.tanggalTes) setTanggalTes(payload.tanggalTes);
+    if (payload.lokasiUmum) setLokasiUmum(payload.lokasiUmum);
+    setJumlahSesi(payload.sessions.length);
+    setSessions(payload.sessions);
+    setJumlahPenguji(payload.examiners.length);
+    setExaminers(payload.examiners);
+    setMappedList(payload.mappedList);
+    setPreviewSource('saved');
+    setHasUnsavedChanges(false);
     setFilterPreviewSesi('all');
     setFilterPreviewExaminer('all');
     setSearchPreview('');
@@ -450,14 +698,28 @@ export default function ModalPemetaanJadwalTes({
         })
       );
 
-      Swal.fire({
+      setPreviewSource('saved');
+      setHasUnsavedChanges(false);
+      onSaved();
+
+      const afterSave = await Swal.fire({
         icon: 'success',
         title: 'Jadwal Tes Berhasil Diterapkan!',
-        text: `Pemetaan sesi & penguji telah disimpan untuk ${json.updatedCount} calon siswa.`,
-        confirmButtonColor: '#059669',
+        text: `Pemetaan sesi & penguji telah disimpan untuk ${json.updatedCount} calon siswa. Anda bisa langsung download Excel atau cetak daftar hadir penguji sekarang.`,
+        showDenyButton: true,
+        showCancelButton: true,
+        confirmButtonText: 'Download Excel (.xlsx)',
+        denyButtonText: 'Cetak Daftar Hadir',
+        cancelButtonText: 'Tetap di Halaman Ini',
+        confirmButtonColor: '#16a34a',
+        denyButtonColor: '#7c3aed',
       });
-      onSaved();
-      onClose();
+
+      if (afterSave.isConfirmed) {
+        handleExportExcel();
+      } else if (afterSave.isDenied) {
+        handlePrintSchedule();
+      }
     } catch (err: any) {
       Swal.fire('Gagal Menyimpan', err.message || 'Terjadi kesalahan jaringan', 'error');
     } finally {
@@ -465,11 +727,25 @@ export default function ModalPemetaanJadwalTes({
     }
   };
 
-  // Export Excel lengkap (Matriks + Semua Peserta + Per Sesi + Per Penguji)
-  const handleExportExcel = () => {
-    if (mappedList.length === 0) return;
+  // Export Excel lengkap (Matriks + Semua Peserta + Per Penguji)
+  const handleExportExcel = (override?: ExportOverridePayload) => {
+    const activeList = override?.mappedList ?? mappedList;
+    const activeSessions = override?.sessions ?? sessions;
+    const activeExaminers = override?.examiners ?? examiners;
+    const activeTanggal = override?.tanggalTes ?? tanggalTes;
+    const activeLokasi = override?.lokasiUmum ?? lokasiUmum;
+    const activeJalurs = override?.jalurs ?? selectedJalurs;
+    const activeModeLabel =
+      override?.modeLabel ??
+      (distanceMode === 'terdekat'
+        ? 'Terdekat -> Terjauh'
+        : distanceMode === 'terjauh'
+          ? 'Terjauh -> Terdekat'
+          : 'Merata (No. Pendaftaran)');
+
+    if (activeList.length === 0) return;
     const wb = XLSX.utils.book_new();
-    const tglLabel = formatTanggalTesIndo(tanggalTes);
+    const tglLabel = override?.tanggalLabel || formatTanggalTesIndo(activeTanggal);
     const usedNames = new Set<string>();
 
     const makeUniqueSheet = (raw: string) => {
@@ -493,38 +769,38 @@ export default function ModalPemetaanJadwalTes({
     const matriksAoa: any[][] = [
       ['MATRIKS PEMETAAN JADWAL TES SPMB'],
       ['MTs ALMAARIF 01 SINGOSARI'],
-      [`Tanggal Tes: ${tglLabel} | Lokasi: ${lokasiUmum}`],
-      [`Jalur: ${selectedJalurs.join(', ')} | Urutan Jarak: ${distanceMode === 'terdekat' ? 'Terdekat -> Terjauh' : distanceMode === 'terjauh' ? 'Terjauh -> Terdekat' : 'Merata (No. Pendaftaran)'}`],
+      [`Tanggal Tes: ${tglLabel} | Lokasi: ${activeLokasi}`],
+      [`Jalur: ${activeJalurs.join(', ')} | Sumber/Urutan: ${activeModeLabel}`],
       [],
-      ['Sesi', 'Waktu', ...examiners.map(e => `${e.nama} (${e.ruang})`), 'Total Sesi'],
+      ['Sesi', 'Waktu', ...activeExaminers.map(e => `${e.nama} (${e.ruang})`), 'Total Sesi'],
     ];
 
-    sessions.forEach((s, sIdx) => {
-      const rowCounts = examiners.map((_, eIdx) =>
-        mappedList.filter(m => m.sesiIndex === sIdx && m.examinerIndex === eIdx).length
+    activeSessions.forEach((s, sIdx) => {
+      const rowCounts = activeExaminers.map((_, eIdx) =>
+        activeList.filter(m => m.sesiIndex === sIdx && m.examinerIndex === eIdx).length
       );
       const totalSesi = rowCounts.reduce((a, b) => a + b, 0);
       matriksAoa.push([s.label, formatJamSesi(s), ...rowCounts, totalSesi]);
     });
 
-    const totalPerExaminer = examiners.map((_, eIdx) =>
-      mappedList.filter(m => m.examinerIndex === eIdx).length
+    const totalPerExaminer = activeExaminers.map((_, eIdx) =>
+      activeList.filter(m => m.examinerIndex === eIdx).length
     );
-    matriksAoa.push(['TOTAL KESELURUHAN', '', ...totalPerExaminer, mappedList.length]);
+    matriksAoa.push(['TOTAL KESELURUHAN', '', ...totalPerExaminer, activeList.length]);
 
     const wsMatriks = XLSX.utils.aoa_to_sheet(matriksAoa);
-    wsMatriks['!cols'] = [{ wch: 16 }, { wch: 20 }, ...examiners.map(() => ({ wch: 24 })), { wch: 14 }];
+    wsMatriks['!cols'] = [{ wch: 16 }, { wch: 20 }, ...activeExaminers.map(() => ({ wch: 24 })), { wch: 14 }];
     XLSX.utils.book_append_sheet(wb, wsMatriks, makeUniqueSheet('Ringkasan Matriks'));
 
     // 2. Sheet Semua Peserta
     const allAoa: any[][] = [
       ['DAFTAR LENGKAP PEMETAAN JADWAL TES SPMB'],
-      [`Tanggal: ${tglLabel} | Total: ${mappedList.length} Calon Siswa`],
+      [`Tanggal: ${tglLabel} | Total: ${activeList.length} Calon Siswa`],
       [],
       ['No', 'No. Pendaftaran', 'Nama Calon Siswa', 'Jalur', 'Asal Sekolah', 'Wilayah & Jarak', 'Alamat Lengkap', 'Sesi', 'Jam Tes', 'Penguji', 'Ruang', 'No. WA Ortu'],
-      ...mappedList.map((m, idx) => {
-        const s = sessions[m.sesiIndex];
-        const ex = examiners[m.examinerIndex];
+      ...activeList.map((m, idx) => {
+        const s = activeSessions[m.sesiIndex];
+        const ex = activeExaminers[m.examinerIndex];
         return [
           idx + 1,
           m.nomorPendaftaran,
@@ -549,15 +825,15 @@ export default function ModalPemetaanJadwalTes({
     XLSX.utils.book_append_sheet(wb, wsAll, makeUniqueSheet('Semua Peserta'));
 
     // 3. Sheet per Penguji (untuk absensi & lembar tes masing-masing penguji)
-    examiners.forEach((ex, eIdx) => {
-      const exItems = mappedList.filter(m => m.examinerIndex === eIdx);
+    activeExaminers.forEach((ex, eIdx) => {
+      const exItems = activeList.filter(m => m.examinerIndex === eIdx);
       const exAoa: any[][] = [
         [`DAFTAR PESERTA TES - PENGUJI: ${ex.nama.toUpperCase()} (${ex.ruang})`],
         [`Tanggal: ${tglLabel} | Total Peserta: ${exItems.length} Siswa`],
         [],
         ['No', 'Sesi', 'Jam Tes', 'No. Pendaftaran', 'Nama Calon Siswa', 'Jalur', 'Asal Sekolah', 'Wilayah', 'Nilai / Catatan', 'Paraf'],
         ...exItems.map((m, idx) => {
-          const s = sessions[m.sesiIndex];
+          const s = activeSessions[m.sesiIndex];
           return [
             idx + 1,
             s?.label || `Sesi ${m.sesiIndex + 1}`,
@@ -580,24 +856,31 @@ export default function ModalPemetaanJadwalTes({
       XLSX.utils.book_append_sheet(wb, wsEx, makeUniqueSheet(ex.nama || `Penguji ${eIdx + 1}`));
     });
 
-    XLSX.writeFile(wb, `Pemetaan_Jadwal_Tes_SPMB_${tanggalTes}.xlsx`);
+    const fileDatePart = activeTanggal || 'Tersimpan';
+    XLSX.writeFile(wb, `Pemetaan_Jadwal_Tes_SPMB_${fileDatePart}.xlsx`);
   };
 
   // Cetak Daftar Hadir & Jadwal per Penguji (A4 Portrait rapi)
-  const handlePrintSchedule = () => {
-    if (mappedList.length === 0) return;
-    const tglLabel = formatTanggalTesIndo(tanggalTes);
+  const handlePrintSchedule = (override?: ExportOverridePayload) => {
+    const activeList = override?.mappedList ?? mappedList;
+    const activeSessions = override?.sessions ?? sessions;
+    const activeExaminers = override?.examiners ?? examiners;
+    const activeTanggal = override?.tanggalTes ?? tanggalTes;
+    const activeLokasi = override?.lokasiUmum ?? lokasiUmum;
+
+    if (activeList.length === 0) return;
+    const tglLabel = override?.tanggalLabel || formatTanggalTesIndo(activeTanggal);
     const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
-    const sheetsHtml = examiners
+    const sheetsHtml = activeExaminers
       .map((ex, eIdx) => {
-        const exItems = mappedList.filter(m => m.examinerIndex === eIdx);
+        const exItems = activeList.filter(m => m.examinerIndex === eIdx);
         const rowsHtml =
           exItems.length === 0
             ? `<tr><td colspan="8" style="text-align:center; padding: 14px; color:#64748b;">Tidak ada peserta terjadwal.</td></tr>`
             : exItems
                 .map((m, idx) => {
-                  const s = sessions[m.sesiIndex];
+                  const s = activeSessions[m.sesiIndex];
                   return `
                     <tr>
                       <td style="text-align:center;">${idx + 1}</td>
@@ -618,7 +901,7 @@ export default function ModalPemetaanJadwalTes({
             <img src="${originUrl}/kop_surat_mts.png" alt="Kop Surat" style="width:100%; max-height:72px; object-fit:contain; display:block; margin:0 auto 6px;" />
             <div style="text-align:center; margin-bottom:10px;">
               <div style="font-size:12pt; font-weight:900; text-transform:uppercase;">DAFTAR PESERTA &amp; PRESENSI TES SPMB</div>
-              <div style="font-size:9.5pt; font-weight:700;">${escHtml(tglLabel)} &bull; ${escHtml(lokasiUmum)}</div>
+              <div style="font-size:9.5pt; font-weight:700;">${escHtml(tglLabel)} &bull; ${escHtml(activeLokasi)}</div>
             </div>
             <div style="display:flex; justify-content:space-between; font-size:9pt; font-weight:700; margin-bottom:8px; background:#f8fafc; padding:6px 10px; border:1px solid #000;">
               <div>Penguji: ${escHtml(ex.nama)} (${escHtml(ex.ruang)})</div>
@@ -697,6 +980,7 @@ export default function ModalPemetaanJadwalTes({
   });
 
   const handleManualReassign = (rowNumber: number | string, field: 'sesiIndex' | 'examinerIndex', newVal: number) => {
+    setHasUnsavedChanges(true);
     setMappedList(prev =>
       prev.map(item =>
         String(item.rowNumber) === String(rowNumber) ? { ...item, [field]: newVal } : item
@@ -805,21 +1089,37 @@ export default function ModalPemetaanJadwalTes({
             <i className="fas fa-chevron-right" style={{ color: '#94a3b8', fontSize: '0.75rem' }}></i>
             <button
               type="button"
-              disabled={mappedList.length === 0}
-              onClick={() => mappedList.length > 0 && setStep('preview')}
+              disabled={mappedList.length === 0 && savedScheduleEntries.length === 0}
+              onClick={() => {
+                if (mappedList.length > 0) {
+                  setStep('preview');
+                } else if (savedScheduleEntries.length > 0) {
+                  handleLoadSavedSchedule(selectedSavedDate, 'view');
+                }
+              }}
               style={{
                 padding: '6px 14px',
                 borderRadius: '999px',
                 border: 'none',
                 fontSize: '0.82rem',
                 fontWeight: 700,
-                cursor: mappedList.length > 0 ? 'pointer' : 'not-allowed',
-                background: step === 'preview' ? '#059669' : '#e2e8f0',
-                color: step === 'preview' ? '#ffffff' : '#64748b',
-                opacity: mappedList.length > 0 ? 1 : 0.65,
+                cursor: mappedList.length > 0 || savedScheduleEntries.length > 0 ? 'pointer' : 'not-allowed',
+                background:
+                  step === 'preview'
+                    ? '#059669'
+                    : savedScheduleEntries.length > 0 && mappedList.length === 0
+                      ? '#dcfce7'
+                      : '#e2e8f0',
+                color:
+                  step === 'preview'
+                    ? '#ffffff'
+                    : savedScheduleEntries.length > 0 && mappedList.length === 0
+                      ? '#15803d'
+                      : '#64748b',
+                opacity: mappedList.length > 0 || savedScheduleEntries.length > 0 ? 1 : 0.65,
               }}
             >
-              2. Hasil Pemetaan &amp; Simpan ({mappedList.length} Siswa)
+              2. Hasil Pemetaan &amp; Download ({mappedList.length > 0 ? mappedList.length : savedScheduleEntries.length} Siswa)
             </button>
           </div>
           <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0369a1', background: '#e0f2fe', padding: '5px 12px', borderRadius: '999px' }}>
@@ -831,6 +1131,135 @@ export default function ModalPemetaanJadwalTes({
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px' }}>
           {step === 'config' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              {/* BANNER HASIL PEMETAAN TERSIMPAN (UNTUK DOWNLOAD / CETAK / EDIT ULANG) */}
+              {savedScheduleEntries.length > 0 && (
+                <div
+                  style={{
+                    border: '2px solid #10b981',
+                    borderRadius: '12px',
+                    padding: '14px 16px',
+                    background: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div
+                        style={{
+                          width: '38px',
+                          height: '38px',
+                          borderRadius: '10px',
+                          background: '#059669',
+                          color: '#ffffff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1rem',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <i className="fas fa-check-double"></i>
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#065f46' }}>
+                          Sudah Ada Pemetaan Jadwal Tes Tersimpan ({savedScheduleEntries.length} Calon Siswa)
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: '#047857', marginTop: '2px' }}>
+                          Anda bisa langsung mengunduh Excel, mencetak daftar hadir penguji, atau meninjau ulang hasil pemetaan tanpa perlu generate ulang.
+                        </div>
+                      </div>
+                    </div>
+
+                    {savedDateOptions.length > 1 && (
+                      <select
+                        value={selectedSavedDate}
+                        onChange={e => setSelectedSavedDate(e.target.value)}
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: '8px',
+                          border: '1.5px solid #34d399',
+                          background: '#ffffff',
+                          color: '#065f46',
+                          fontWeight: 700,
+                          fontSize: '0.8rem',
+                        }}
+                      >
+                        <option value="all">Semua Tanggal ({savedScheduleEntries.length} Siswa)</option>
+                        {savedDateOptions.map(opt => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label} ({opt.count} Siswa)
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSavedSchedule(selectedSavedDate, 'excel')}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: '#16a34a',
+                        color: '#ffffff',
+                        fontWeight: 800,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        boxShadow: '0 2px 6px rgba(22, 163, 74, 0.25)',
+                      }}
+                    >
+                      <i className="fas fa-file-excel"></i> Download Excel Hasil Pemetaan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSavedSchedule(selectedSavedDate, 'print')}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: '#7c3aed',
+                        color: '#ffffff',
+                        fontWeight: 800,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        boxShadow: '0 2px 6px rgba(124, 58, 237, 0.25)',
+                      }}
+                    >
+                      <i className="fas fa-print"></i> Cetak Daftar Hadir Penguji
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSavedSchedule(selectedSavedDate, 'view')}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #059669',
+                        background: '#ffffff',
+                        color: '#065f46',
+                        fontWeight: 800,
+                        fontSize: '0.82rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <i className="fas fa-eye"></i> Lihat &amp; Edit Pemetaan Tersimpan
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* 1. PILIH BEBERAPA JALUR */}
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px', background: '#ffffff' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
@@ -1199,6 +1628,56 @@ export default function ModalPemetaanJadwalTes({
           ) : (
             /* STEP 2: PRATINJAU HASIL PEMETAAN */
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* Status Banner Hasil Pemetaan */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: previewSource === 'saved' && !hasUnsavedChanges ? '1.5px solid #10b981' : '1.5px solid #f59e0b',
+                  background: previewSource === 'saved' && !hasUnsavedChanges ? '#ecfdf5' : '#fffbeb',
+                }}
+              >
+                <div style={{ fontSize: '0.84rem', fontWeight: 700, color: previewSource === 'saved' && !hasUnsavedChanges ? '#065f46' : '#92400e', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <i className={previewSource === 'saved' && !hasUnsavedChanges ? 'fas fa-check-circle' : 'fas fa-info-circle'}></i>
+                  <span>
+                    {previewSource === 'saved' && !hasUnsavedChanges
+                      ? `Data Pemetaan Tersimpan di Database (${mappedList.length} siswa) • Tanggal: ${formatTanggalTesIndo(tanggalTes)}`
+                      : `Pratinjau Pemetaan (${mappedList.length} siswa) • Belum disimpan ke database — klik Simpan & Terapkan di bawah`}
+                  </span>
+                </div>
+                {previewSource === 'saved' && savedDateOptions.length > 1 && (
+                  <select
+                    value={selectedSavedDate}
+                    onChange={e => {
+                      const nextKey = e.target.value;
+                      setSelectedSavedDate(nextKey);
+                      handleLoadSavedSchedule(nextKey, 'view');
+                    }}
+                    style={{
+                      padding: '5px 9px',
+                      borderRadius: '7px',
+                      border: '1px solid #34d399',
+                      background: '#ffffff',
+                      color: '#065f46',
+                      fontWeight: 700,
+                      fontSize: '0.78rem',
+                    }}
+                  >
+                    <option value="all">Semua Tanggal ({savedScheduleEntries.length} Siswa)</option>
+                    {savedDateOptions.map(opt => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label} ({opt.count} Siswa)
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
               {/* Ringkasan Matriks Kartu Per Sesi */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '10px' }}>
                 {sessions.map((s, sIdx) => {
@@ -1292,15 +1771,15 @@ export default function ModalPemetaanJadwalTes({
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    onClick={handleExportExcel}
-                    style={{ padding: '6px 12px', borderRadius: '7px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                    onClick={() => handleExportExcel()}
+                    style={{ padding: '7px 13px', borderRadius: '7px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                   >
-                    <i className="fas fa-file-excel"></i> Export Excel
+                    <i className="fas fa-file-excel"></i> Download Excel (.xlsx)
                   </button>
                   <button
                     type="button"
-                    onClick={handlePrintSchedule}
-                    style={{ padding: '6px 12px', borderRadius: '7px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                    onClick={() => handlePrintSchedule()}
+                    style={{ padding: '7px 13px', borderRadius: '7px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                   >
                     <i className="fas fa-print"></i> Cetak Daftar Hadir Penguji
                   </button>
@@ -1447,35 +1926,82 @@ export default function ModalPemetaanJadwalTes({
               >
                 <i className="fas fa-arrow-left"></i> Ubah Pengaturan
               </button>
-              <button
-                type="button"
-                onClick={handleSaveToDatabase}
-                disabled={isSaving}
-                style={{
-                  padding: '10px 22px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  background: isSaving ? '#94a3b8' : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.88rem',
-                  cursor: isSaving ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  boxShadow: '0 4px 12px rgba(5, 150, 105, 0.3)',
-                }}
-              >
-                {isSaving ? (
-                  <>
-                    <i className="fas fa-spinner fa-spin"></i> Menyimpan ke Database...
-                  </>
-                ) : (
-                  <>
-                    <i className="fas fa-save"></i> Simpan &amp; Terapkan ke {mappedList.length} Siswa
-                  </>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => handleExportExcel()}
+                  style={{
+                    padding: '9px 15px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    background: '#16a34a',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <i className="fas fa-file-excel"></i> Download Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveToDatabase}
+                  disabled={isSaving}
+                  style={{
+                    padding: '10px 20px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    background: isSaving
+                      ? '#94a3b8'
+                      : previewSource === 'saved' && !hasUnsavedChanges
+                        ? '#0284c7'
+                        : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '0.86rem',
+                    cursor: isSaving ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    boxShadow: '0 4px 12px rgba(5, 150, 105, 0.25)',
+                  }}
+                >
+                  {isSaving ? (
+                    <>
+                      <i className="fas fa-spinner fa-spin"></i> Menyimpan...
+                    </>
+                  ) : previewSource === 'saved' && !hasUnsavedChanges ? (
+                    <>
+                      <i className="fas fa-sync-alt"></i> Simpan Ulang ({mappedList.length} Siswa)
+                    </>
+                  ) : (
+                    <>
+                      <i className="fas fa-save"></i> Simpan &amp; Terapkan ke {mappedList.length} Siswa
+                    </>
+                  )}
+                </button>
+                {previewSource === 'saved' && !hasUnsavedChanges && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    style={{
+                      padding: '9px 15px',
+                      borderRadius: '9px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#334155',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Tutup
+                  </button>
                 )}
-              </button>
+              </div>
             </>
           )}
         </div>
