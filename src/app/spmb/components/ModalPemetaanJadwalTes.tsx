@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { estimateApplicantDistance, DistanceInfo } from '@/lib/spmb-distance';
 import { getRaporConfigSingle, upsertRaporConfig } from '@/lib/rapor-config-client';
 
@@ -214,6 +216,7 @@ export default function ModalPemetaanJadwalTes({
   const [filterPreviewExaminer, setFilterPreviewExaminer] = useState<string>('all');
   const [searchPreview, setSearchPreview] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   // Deteksi peserta yang sudah memiliki hasil pemetaan jadwal tes tersimpan di database
   const savedScheduleEntries = useMemo(() => {
@@ -590,7 +593,7 @@ export default function ModalPemetaanJadwalTes({
 
   const handleLoadSavedSchedule = (
     dateKey: string = selectedSavedDate,
-    action: 'view' | 'excel' | 'print' = 'view'
+    action: 'view' | 'excel' | 'pdf' | 'print' = 'view'
   ) => {
     const payload = buildSavedPayload(dateKey);
     if (!payload) {
@@ -600,6 +603,10 @@ export default function ModalPemetaanJadwalTes({
 
     if (action === 'excel') {
       handleExportExcel(payload);
+      return;
+    }
+    if (action === 'pdf') {
+      handleDownloadPdf(payload);
       return;
     }
     if (action === 'print') {
@@ -858,6 +865,256 @@ export default function ModalPemetaanJadwalTes({
 
     const fileDatePart = activeTanggal || 'Tersimpan';
     XLSX.writeFile(wb, `Pemetaan_Jadwal_Tes_SPMB_${fileDatePart}.xlsx`);
+  };
+
+  // Download PDF Jadwal Pembagian Sesi (Rapi, Ramah Dibaca di HP & PC)
+  const handleDownloadPdf = async (override?: ExportOverridePayload) => {
+    const activeList = override?.mappedList ?? mappedList;
+    const activeSessions = override?.sessions ?? sessions;
+    const activeExaminers = override?.examiners ?? examiners;
+    const activeTanggal = override?.tanggalTes ?? tanggalTes;
+    const activeLokasi = override?.lokasiUmum ?? lokasiUmum;
+
+    if (activeList.length === 0) return;
+    setIsExportingPdf(true);
+
+    try {
+      const tglLabel = override?.tanggalLabel || formatTanggalTesIndo(activeTanggal);
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
+      const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
+      const marginX = 10;
+      const contentWidth = pageWidth - marginX * 2; // 277mm
+
+      let currentY = 8;
+
+      // 1. Muat Kop Surat (opsional, fallback otomatis jika gagal)
+      try {
+        const res = await fetch('/kop_surat_mts.png');
+        if (res.ok) {
+          const blob = await res.blob();
+          const dataUrl: string = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ''));
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+          if (dataUrl) {
+            const imgMeta: { w: number; h: number } = await new Promise(resolve => {
+              const img = new Image();
+              img.onload = () => resolve({ w: img.naturalWidth || 1000, h: img.naturalHeight || 200 });
+              img.onerror = () => resolve({ w: 1000, h: 200 });
+              img.src = dataUrl;
+            });
+            const maxW = 165;
+            const maxH = 22;
+            const ratio = Math.min(maxW / imgMeta.w, maxH / imgMeta.h);
+            const drawW = imgMeta.w * ratio;
+            const drawH = imgMeta.h * ratio;
+            doc.addImage(dataUrl, 'PNG', (pageWidth - drawW) / 2, currentY, drawW, drawH);
+            currentY += drawH + 3;
+          }
+        }
+      } catch {
+        // Fallback tanpa gambar kop surat
+      }
+
+      // 2. Judul Utama
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text('JADWAL PEMBAGIAN SESI TES SPMB', pageWidth / 2, currentY + 4, { align: 'center' });
+      currentY += 7.5;
+
+      // 3. Strip Info Tanggal, Lokasi & Total Siswa
+      doc.setFillColor(236, 253, 245); // #ecfdf5
+      doc.setDrawColor(167, 243, 208); // #a7f3d0
+      doc.setLineWidth(0.35);
+      doc.roundedRect(marginX, currentY, contentWidth, 8.5, 2, 2, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.8);
+      doc.setTextColor(6, 95, 70); // #065f46
+      const infoLine = `Hari / Tanggal: ${tglLabel}   •   Lokasi: ${activeLokasi}   •   Total Peserta: ${activeList.length} Calon Siswa`;
+      doc.text(infoLine, pageWidth / 2, currentY + 5.6, { align: 'center' });
+      currentY += 11;
+
+      // 4. Ringkasan Pill per Sesi (mudah dipindai oleh wali santri)
+      const sessionPalettes: Array<{ bg: [number, number, number]; text: [number, number, number]; border: [number, number, number] }> = [
+        { bg: [224, 242, 254], text: [3, 105, 161], border: [186, 230, 253] },   // Sky (Sesi 1)
+        { bg: [220, 252, 231], text: [21, 128, 61], border: [187, 247, 208] },   // Emerald (Sesi 2)
+        { bg: [254, 243, 199], text: [180, 83, 9], border: [253, 230, 138] },    // Amber (Sesi 3)
+        { bg: [243, 232, 255], text: [109, 40, 217], border: [233, 213, 255] },  // Purple (Sesi 4)
+        { bg: [255, 237, 213], text: [194, 65, 12], border: [254, 215, 170] },   // Orange (Sesi 5)
+      ];
+
+      const sesiSummaryTexts = activeSessions.map((s, sIdx) => {
+        const cnt = activeList.filter(m => m.sesiIndex === sIdx).length;
+        return `${s.label} (${formatJamSesi(s)}): ${cnt} Siswa`;
+      });
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      const pillPadX = 4;
+      const pillGap = 3;
+      const pillWidths = sesiSummaryTexts.map(txt => doc.getTextWidth(txt) + pillPadX * 2);
+      const totalPillW = pillWidths.reduce((a, b) => a + b, 0) + pillGap * Math.max(0, pillWidths.length - 1);
+
+      if (totalPillW <= contentWidth && sesiSummaryTexts.length > 0) {
+        let px = (pageWidth - totalPillW) / 2;
+        sesiSummaryTexts.forEach((txt, idx) => {
+          const pal = sessionPalettes[idx % sessionPalettes.length];
+          const pw = pillWidths[idx];
+          doc.setFillColor(...pal.bg);
+          doc.setDrawColor(...pal.border);
+          doc.setLineWidth(0.3);
+          doc.roundedRect(px, currentY, pw, 6.5, 1.8, 1.8, 'FD');
+          doc.setTextColor(...pal.text);
+          doc.text(txt, px + pw / 2, currentY + 4.4, { align: 'center' });
+          px += pw + pillGap;
+        });
+        currentY += 9;
+      }
+
+      // 5. Catatan ramah untuk wali santri
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.6);
+      doc.setTextColor(71, 85, 105);
+      doc.text(
+        'Catatan: Mohon calon siswa hadir 15 menit sebelum jam tes dimulai sesuai pembagian sesi, penguji, dan ruang berikut ini.',
+        pageWidth / 2,
+        currentY + 2.5,
+        { align: 'center' }
+      );
+      currentY += 5.5;
+
+      // 6. Susun Baris Tabel Dikelompokkan per Sesi -> Ruang/Penguji -> Nama
+      const tableBody: any[] = [];
+      let runningNo = 1;
+
+      activeSessions.forEach((s, sIdx) => {
+        const sItems = activeList
+          .filter(m => m.sesiIndex === sIdx)
+          .sort((a, b) => {
+            if (a.examinerIndex !== b.examinerIndex) return a.examinerIndex - b.examinerIndex;
+            return a.namaLengkap.localeCompare(b.namaLengkap, 'id');
+          });
+        if (sItems.length === 0) return;
+
+        const pal = sessionPalettes[sIdx % sessionPalettes.length];
+        const jamStr = formatJamSesi(s);
+
+        // Baris Pemisah Sesi agar sangat mudah dibaca
+        tableBody.push([
+          {
+            content: `${s.label.toUpperCase()}   |   ${jamStr}   •   ${sItems.length} Calon Siswa`,
+            colSpan: 9,
+            styles: {
+              fillColor: pal.bg,
+              textColor: pal.text,
+              fontStyle: 'bold',
+              fontSize: 8.5,
+              halign: 'left',
+              cellPadding: { top: 2.5, bottom: 2.5, left: 3.5, right: 3 },
+            },
+          },
+        ]);
+
+        sItems.forEach(m => {
+          const ex = activeExaminers[m.examinerIndex];
+          tableBody.push([
+            runningNo++,
+            m.nomorPendaftaran || '-',
+            m.namaLengkap || '-',
+            m.jalurPendaftaran || '-',
+            m.asalSekolah || '-',
+            {
+              content: s.label || `Sesi ${sIdx + 1}`,
+              styles: {
+                fillColor: pal.bg,
+                textColor: pal.text,
+                fontStyle: 'bold',
+                halign: 'center',
+              },
+            },
+            jamStr,
+            ex?.nama || `Penguji ${m.examinerIndex + 1}`,
+            ex?.ruang || '-',
+          ]);
+        });
+      });
+
+      // 7. Render AutoTable dengan 9 Kolom Tepat Sesuai Permintaan
+      autoTable(doc, {
+        startY: currentY,
+        margin: { top: 12, bottom: 14, left: marginX, right: marginX },
+        head: [['No', 'No. Pendaftar', 'Nama', 'Jalur', 'Asal Sekolah', 'Sesi', 'Jam Tes', 'Penguji', 'Ruang']],
+        body: tableBody,
+        showHead: 'everyPage',
+        theme: 'grid',
+        styles: {
+          font: 'helvetica',
+          fontSize: 8,
+          textColor: [30, 41, 59],
+          lineColor: [203, 213, 225],
+          lineWidth: 0.2,
+          cellPadding: { top: 2.2, bottom: 2.2, left: 2.4, right: 2.4 },
+          valign: 'middle',
+          overflow: 'linebreak',
+        },
+        headStyles: {
+          fillColor: [15, 118, 110], // #0f766e (Teal profesional)
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8.3,
+          halign: 'center',
+          cellPadding: { top: 2.8, bottom: 2.8, left: 2.4, right: 2.4 },
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252], // #f8fafc
+        },
+        columnStyles: {
+          0: { cellWidth: 10, halign: 'center', textColor: [71, 85, 105] },
+          1: { cellWidth: 29, halign: 'center', fontSize: 7.5 },
+          2: { cellWidth: 53, halign: 'left', fontStyle: 'bold', textColor: [15, 23, 42] },
+          3: { cellWidth: 25, halign: 'center', fontSize: 7.6 },
+          4: { cellWidth: 46, halign: 'left' },
+          5: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+          6: { cellWidth: 29, halign: 'center', fontSize: 7.6 },
+          7: { cellWidth: 47, halign: 'left' },
+          8: { cellWidth: 20, halign: 'center', fontStyle: 'bold', textColor: [15, 118, 110] },
+        },
+      });
+
+      // 8. Footer Halaman Rapi di Setiap Halaman
+      const totalPages = doc.getNumberOfPages();
+      for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        doc.setDrawColor(226, 232, 240);
+        doc.setLineWidth(0.3);
+        doc.line(marginX, pageHeight - 10, pageWidth - marginX, pageHeight - 10);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(
+          `MTs Almaarif 01 Singosari  •  Jadwal Pembagian Sesi Tes SPMB (${tglLabel})`,
+          marginX,
+          pageHeight - 5.5
+        );
+
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(51, 65, 85);
+        doc.text(`Halaman ${p} dari ${totalPages}`, pageWidth - marginX, pageHeight - 5.5, { align: 'right' });
+      }
+
+      const fileDatePart = activeTanggal || 'Tersimpan';
+      doc.save(`Jadwal_Pembagian_Sesi_SPMB_${fileDatePart}.pdf`);
+    } catch (err: any) {
+      Swal.fire('Gagal Membuat PDF', err?.message || 'Terjadi kesalahan saat membuat file PDF.', 'error');
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   // Cetak Daftar Hadir & Jadwal per Penguji (A4 Portrait rapi)
@@ -1216,6 +1473,28 @@ export default function ModalPemetaanJadwalTes({
                       }}
                     >
                       <i className="fas fa-file-excel"></i> Download Excel Hasil Pemetaan
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isExportingPdf}
+                      onClick={() => handleLoadSavedSchedule(selectedSavedDate, 'pdf')}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: isExportingPdf ? '#94a3b8' : '#e11d48',
+                        color: '#ffffff',
+                        fontWeight: 800,
+                        fontSize: '0.82rem',
+                        cursor: isExportingPdf ? 'wait' : 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        boxShadow: '0 2px 6px rgba(225, 29, 72, 0.25)',
+                      }}
+                    >
+                      <i className={isExportingPdf ? 'fas fa-spinner fa-spin' : 'fas fa-file-pdf'}></i>{' '}
+                      {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF Jadwal Sesi'}
                     </button>
                     <button
                       type="button"
@@ -1771,6 +2050,15 @@ export default function ModalPemetaanJadwalTes({
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
+                    disabled={isExportingPdf}
+                    onClick={() => handleDownloadPdf()}
+                    style={{ padding: '7px 13px', borderRadius: '7px', border: 'none', background: isExportingPdf ? '#94a3b8' : '#e11d48', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: isExportingPdf ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    <i className={isExportingPdf ? 'fas fa-spinner fa-spin' : 'fas fa-file-pdf'}></i>{' '}
+                    {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF Jadwal Sesi'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleExportExcel()}
                     style={{ padding: '7px 13px', borderRadius: '7px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                   >
@@ -1927,6 +2215,26 @@ export default function ModalPemetaanJadwalTes({
                 <i className="fas fa-arrow-left"></i> Ubah Pengaturan
               </button>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  disabled={isExportingPdf}
+                  onClick={() => handleDownloadPdf()}
+                  style={{
+                    padding: '9px 15px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    background: isExportingPdf ? '#94a3b8' : '#e11d48',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: isExportingPdf ? 'wait' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <i className={isExportingPdf ? 'fas fa-spinner fa-spin' : 'fas fa-file-pdf'}></i> Download PDF
+                </button>
                 <button
                   type="button"
                   onClick={() => handleExportExcel()}
