@@ -1028,19 +1028,21 @@ export default function NilaiSiswaPage() {
         </table>
 
         <!-- TANDA TANGAN -->
-        <table style="width: 100%; font-size: 10pt; text-align: center; margin-top: 10px;">
+        <table style="width: 100%; font-size: 10pt; text-align: center; margin-top: 10px; border-collapse: collapse;">
           <tr>
-            <td style="width: 33%; vertical-align: top;">
+            <td style="width: 50%; vertical-align: top;">
               Mengetahui,<br/>
               Orang Tua / Wali Murid<br/><br/><br/><br/><br/>
               <b>( ........................................ )</b>
             </td>
-            <td style="width: 33%; vertical-align: top;">
+            <td style="width: 50%; vertical-align: top;">
               Singosari, ${escapeHtmlStr(tanggalCetak)}<br/>
               Wali Kelas ${escapeHtmlStr(kelas)}<br/><br/><br/><br/><br/>
               <b><u>${escapeHtmlStr(walasName)}</u></b>
             </td>
-            <td style="width: 33%; vertical-align: top;">
+          </tr>
+          <tr>
+            <td colspan="2" style="padding-top: 22px; vertical-align: top; text-align: center;">
               Mengetahui,<br/>
               Kepala Madrasah<br/><br/><br/><br/><br/>
               <b><u>Dwi Retno Palupi, M.Pd.</u></b>
