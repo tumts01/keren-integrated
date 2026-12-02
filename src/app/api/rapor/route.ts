@@ -22,7 +22,10 @@ async function getRaporData() {
         }
     }).filter((s: any) => s.status === 'aktif' && s.kelas && s.nis);
 
-    const configRes = await supabase.from('rapor_config').select('*');
+    const configRes = await supabase
+      .from('rapor_config')
+      .select('key, value')
+      .in('key', ['StartDate', 'EndDate']);
     
     let returnedResData: any[] = [];
     let rPage = 0;

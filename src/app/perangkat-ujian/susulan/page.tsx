@@ -295,9 +295,59 @@ export default function SusulanPage() {
   const [savingQuickAdd, setSavingQuickAdd] = useState(false);
   const [inputSearch, setInputSearch] = useState('');
   const [inputFilterStatus, setInputFilterStatus] = useState('Semua');
+  const [inputFilterKelas, setInputFilterKelas] = useState('Semua');
   const [inputFilterRuang, setInputFilterRuang] = useState('Semua');
+  const [myWaliKelas, setMyWaliKelas] = useState<string>('');
   const [inputPage, setInputPage] = useState(1);
   const [inputPageSize, setInputPageSize] = useState(50);
+
+  // Baca query params (?tab=input&kelas=9A) dan deteksi kelas Wali Kelas yang sedang login
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const kelasParam = params.get('kelas');
+    if (tabParam === 'input') setActiveTab('input');
+    if (kelasParam) {
+      setInputFilterKelas(kelasParam.trim().toUpperCase());
+      setInputPage(1);
+    }
+
+    const storedUser = localStorage.getItem('keren_user_data');
+    if (storedUser) {
+      try {
+        const parsed = JSON.parse(storedUser);
+        const loginNama = String(parsed?.nama || '').toLowerCase().trim();
+        if (loginNama) {
+          fetch('/api/kelas', { cache: 'no-store' })
+            .then((r) => r.json())
+            .then((json) => {
+              if (json.success && Array.isArray(json.data)) {
+                const stripTitles = (raw: string) =>
+                  String(raw || '')
+                    .toLowerCase()
+                    .replace(/\b(drs|dra|dr|prof|ir|h|hj|kh|ust|usth|s\.pd\.i|s\.pd|m\.pd\.i|m\.pd|s\.ag|m\.ag|s\.si|s\.e|s\.kom|s\.psi|s\.h|m\.h|s\.sos|s\.t|a\.md|b\.a)\b\.?/gi, '')
+                    .replace(/[^a-z\s]/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                const baseLogin = stripTitles(loginNama);
+                const foundKelas = json.data.find((k: any) => {
+                  const w = String(k.waliKelas || '').toLowerCase().trim();
+                  if (!w) return false;
+                  if (w === loginNama || w.includes(loginNama) || loginNama.includes(w)) return true;
+                  const bw = stripTitles(w);
+                  return Boolean(bw && baseLogin && (bw === baseLogin || bw.includes(baseLogin) || baseLogin.includes(bw)));
+                });
+                if (foundKelas?.rombel) {
+                  setMyWaliKelas(String(foundKelas.rombel).trim().toUpperCase());
+                }
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {}
+    }
+  }, []);
 
   const participantOptions = useMemo<SelectOption[]>(
     () =>
@@ -873,6 +923,10 @@ export default function SusulanPage() {
     return filteredParticipants.slice(start, start + effectiveRekapPageSize);
   }, [filteredParticipants, safeRekapPage, effectiveRekapPageSize]);
 
+  const uniqueInputKelas = Array.from(
+    new Set(inputRows.map(r => String(r.kelas || '').trim().toUpperCase()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+
   const uniqueInputRuang = Array.from(new Set(inputRows.map(r => r.ruang).filter(Boolean))).sort();
 
   const filteredInputRows = useMemo(() => {
@@ -889,11 +943,15 @@ export default function SusulanPage() {
       if (inputFilterStatus === 'Selesai') matchesStatus = !!row.isSelesai;
       if (inputFilterStatus === 'Belum Selesai') matchesStatus = !row.isSelesai;
 
+      const matchesKelas =
+        inputFilterKelas === 'Semua' ||
+        String(row.kelas || '').trim().toUpperCase() === inputFilterKelas.toUpperCase();
+
       const matchesRuang = inputFilterRuang === 'Semua' || row.ruang === inputFilterRuang;
 
-      return matchesSearch && matchesStatus && matchesRuang;
+      return matchesSearch && matchesStatus && matchesKelas && matchesRuang;
     });
-  }, [inputRows, inputSearch, inputFilterStatus, inputFilterRuang]);
+  }, [inputRows, inputSearch, inputFilterStatus, inputFilterKelas, inputFilterRuang]);
 
   const effectiveInputPageSize = Math.min(50, inputPageSize);
   const totalInputPages = Math.max(1, Math.ceil(filteredInputRows.length / effectiveInputPageSize));
@@ -1147,6 +1205,60 @@ export default function SusulanPage() {
                 <option value="Selesai">Selesai</option>
                 <option value="Belum Selesai">Belum Selesai</option>
               </select>
+
+              {/* Filter Kelas */}
+              <select
+                value={inputFilterKelas}
+                onChange={(e) => {
+                  setInputFilterKelas(e.target.value);
+                  setInputPage(1);
+                }}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: inputFilterKelas !== 'Semua' ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
+                  background: inputFilterKelas !== 'Semua' ? '#f0f9ff' : 'white',
+                  outline: 'none',
+                  fontSize: '0.9rem',
+                  color: inputFilterKelas !== 'Semua' ? '#0369a1' : '#475569',
+                  fontWeight: inputFilterKelas !== 'Semua' ? 700 : 400,
+                  flex: '1 1 120px',
+                  minWidth: '115px',
+                }}
+              >
+                <option value="Semua">Semua Kelas</option>
+                {uniqueInputKelas.map(k => (
+                  <option key={k} value={k}>Kelas {k}</option>
+                ))}
+              </select>
+
+              {myWaliKelas && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputFilterKelas(prev => (prev === myWaliKelas ? 'Semua' : myWaliKelas));
+                    setInputPage(1);
+                  }}
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: '6px',
+                    border: inputFilterKelas === myWaliKelas ? '1.5px solid #0284c7' : '1px solid #7dd3fc',
+                    background: inputFilterKelas === myWaliKelas ? '#0284c7' : '#e0f2fe',
+                    color: inputFilterKelas === myWaliKelas ? 'white' : '#0369a1',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                  title={`Tampilkan siswa susulan Kelas ${myWaliKelas}`}
+                >
+                  <i className="fas fa-chalkboard-teacher"></i>
+                  {inputFilterKelas === myWaliKelas ? `Kelas Saya (${myWaliKelas}) ✓` : `Kelas Saya (${myWaliKelas})`}
+                </button>
+              )}
 
               {/* Filter Ruang */}
               <select 

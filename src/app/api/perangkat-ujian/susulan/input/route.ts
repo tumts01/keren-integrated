@@ -5,16 +5,34 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const { data, error } = await supabase.from('data_input_susulan').select('*').order('id', { ascending: true });
-    
-    if (error) {
-      if (error.code === '42P01') {
-        return NextResponse.json({ success: true, data: [] });
+    const allRows: any[] = [];
+    let page = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('data_input_susulan')
+        .select('*')
+        .order('id', { ascending: true })
+        .range(page * 1000, (page + 1) * 1000 - 1);
+
+      if (error) {
+        if (error.code === '42P01') {
+          return NextResponse.json(
+            { success: true, data: [] },
+            { headers: { 'Cache-Control': 'private, no-cache, no-store, max-age=0, must-revalidate' } }
+          );
+        }
+        throw error;
       }
-      throw error;
+      if (!data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < 1000) break;
+      page++;
     }
-    
-    return NextResponse.json({ success: true, data });
+
+    return NextResponse.json(
+      { success: true, data: allRows },
+      { headers: { 'Cache-Control': 'private, no-cache, no-store, max-age=0, must-revalidate' } }
+    );
   } catch (error: any) {
     console.error('API GET Input Susulan Error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

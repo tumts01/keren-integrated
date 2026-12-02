@@ -27,7 +27,22 @@ export default function Home() {
 
   const [tagihanList, setTagihanList] = useState<any[]>([]);
   const [raporInfo, setRaporInfo] = useState<{kelas: string, missing: number, total: number} | null>(null);
-  const [susulanInfo, setSusulanInfo] = useState<{kelas: string, total: number, belumSelesai: number, rincian: any[]} | null>(null);
+  const [susulanInfo, setSusulanInfo] = useState<{
+    kelas: string;
+    total: number;
+    belumSelesai: number;
+    sudahSelesai: number;
+    jumlahSiswaPending: number;
+    jumlahSiswaTotal: number;
+    groupedPending: Array<{
+      nama: string;
+      ruang: string;
+      mapelPending: string[];
+      mapelSelesaiCount: number;
+    }>;
+  } | null>(null);
+  const [showSusulanModal, setShowSusulanModal] = useState(false);
+  const [copiedSusulanWa, setCopiedSusulanWa] = useState(false);
   const [alphaInfo, setAlphaInfo] = useState<any>(null);
   const [showAlphaModal, setShowAlphaModal] = useState(false);
 
@@ -55,29 +70,56 @@ export default function Home() {
   }, []);
 
   const fetchProfile = async (nama: string) => {
+    const safeFetchJson = async (url: string, init?: RequestInit) => {
+      try {
+        const res = await fetch(url, init);
+        if (!res.ok) return { success: false };
+        return await res.json();
+      } catch {
+        return { success: false };
+      }
+    };
+
+    const stripTitles = (raw: string) =>
+      String(raw || '')
+        .toLowerCase()
+        .replace(/\b(drs|dra|dr|prof|ir|h|hj|kh|ust|usth|s\.pd\.i|s\.pd|m\.pd\.i|m\.pd|s\.ag|m\.ag|s\.si|s\.e|s\.kom|s\.psi|s\.h|m\.h|s\.sos|s\.t|a\.md|b\.a)\b\.?/gi, '')
+        .replace(/[^a-z\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const namesMatch = (a: string, b: string) => {
+      const ca = String(a || '').toLowerCase().trim();
+      const cb = String(b || '').toLowerCase().trim();
+      if (!ca || !cb) return false;
+      if (ca === cb || ca.includes(cb) || cb.includes(ca)) return true;
+      const sa = stripTitles(ca);
+      const sb = stripTitles(cb);
+      return Boolean(sa && sb && (sa === sb || sa.includes(sb) || sb.includes(sa)));
+    };
+
     try {
-      const [resGuru, resSurat, resKelas, resRapor, resSusulan] = await Promise.all([
-        fetch('/api/guru'),
-        fetch('/api/persuratan'),
-        fetch('/api/kelas'),
-        fetch('/api/rapor'),
-        fetch('/api/perangkat-ujian/susulan/input')
+      const [data, surat, kelasData, raporData, susulanData] = await Promise.all([
+        safeFetchJson('/api/guru'),
+        safeFetchJson('/api/persuratan'),
+        safeFetchJson('/api/kelas', { cache: 'no-store' }),
+        safeFetchJson('/api/rapor'),
+        safeFetchJson(`/api/perangkat-ujian/susulan/input?_t=${Date.now()}`, { cache: 'no-store' })
       ]);
-      const data = await resGuru.json();
-      const surat = await resSurat.json();
-      const kelasData = await resKelas.json();
-      const raporData = await resRapor.json();
-      const susulanData = await resSusulan.json();
       
       let foundProfile = null;
-      if (data.success) {
-        const found = data.data.find((g: any) => g.nama.toLowerCase().trim() === nama.toLowerCase().trim());
-        setProfile(found);
-        foundProfile = found;
+      if (data.success && Array.isArray(data.data)) {
+        const found =
+          data.data.find((g: any) => String(g.nama || '').toLowerCase().trim() === nama.toLowerCase().trim()) ||
+          data.data.find((g: any) => namesMatch(g.nama, nama));
+        setProfile(found || null);
+        foundProfile = found || null;
       }
 
-      if (surat.success && foundProfile) {
-        const myName = foundProfile.nama.toLowerCase();
+      const activeDisplayName = foundProfile?.nama || nama || '';
+
+      if (surat.success && activeDisplayName && Array.isArray(surat.suratKeluar)) {
+        const myName = activeDisplayName.toLowerCase();
         const myTagihan = surat.suratKeluar.filter((s: any) => 
           !s.fileScan && 
           s.pj && s.pj.toLowerCase().includes(myName)
@@ -85,18 +127,20 @@ export default function Home() {
         setTagihanList(myTagihan);
       }
 
-      // Check wali kelas status (rapor and susulan)
-      if (kelasData.success && foundProfile) {
-        const myName = foundProfile.nama.toLowerCase().trim();
+      // Check wali kelas status (rapor, susulan, dan alpha)
+      if (kelasData.success && Array.isArray(kelasData.data) && activeDisplayName) {
         const myKelas = kelasData.data.find((k: any) => {
           if (!k.waliKelas) return false;
-          const waliName = k.waliKelas.toLowerCase().trim();
-          return waliName.includes(myName) || myName.includes(waliName);
+          return namesMatch(k.waliKelas, activeDisplayName) || (nama && namesMatch(k.waliKelas, nama));
         });
         
         if (myKelas) {
+          const normRombel = String(myKelas.rombel || '').trim().toUpperCase();
+
           if (raporData.success) {
-            const rekapKelas = raporData.rekap?.find((r: any) => r.kelas === myKelas.rombel);
+            const rekapKelas = raporData.rekap?.find(
+              (r: any) => String(r.kelas || '').trim().toUpperCase() === normRombel
+            );
             if (rekapKelas && rekapKelas.missing > 0) {
               setRaporInfo({
                 kelas: myKelas.rombel,
@@ -106,28 +150,67 @@ export default function Home() {
             }
           }
 
-          if (susulanData.success && susulanData.data) {
-            const classSusulan = susulanData.data.filter((r: any) => r.metadata?.kelas === myKelas.rombel);
+          if (susulanData.success && Array.isArray(susulanData.data)) {
+            const classSusulan = susulanData.data.filter(
+              (r: any) => String(r.metadata?.kelas || '').trim().toUpperCase() === normRombel
+            );
             const pendingSusulan = classSusulan.filter((r: any) => !r.metadata?.isSelesai);
-            
-            if (pendingSusulan.length > 0) {
-              const rincian = pendingSusulan.map((r: any) => ({
-                nama: r.metadata?.nama,
-                mapel: r.metadata?.mapel,
-                isSelesai: !!r.metadata?.isSelesai
-              }));
+            const sudahSelesai = classSusulan.length - pendingSusulan.length;
+
+            if (classSusulan.length > 0) {
+              const allStudentsSet = new Set<string>();
+              const studentMap = new Map<
+                string,
+                { nama: string; ruang: string; mapelPending: string[]; mapelSelesaiCount: number }
+              >();
+
+              classSusulan.forEach((r: any) => {
+                const sNama = String(r.metadata?.nama || '-').trim();
+                const key = String(r.metadata?.nisn || sNama).trim().toLowerCase();
+                allStudentsSet.add(key);
+                const existing = studentMap.get(key) || {
+                  nama: sNama,
+                  ruang: String(r.metadata?.ruang || '').trim(),
+                  mapelPending: [],
+                  mapelSelesaiCount: 0,
+                };
+                if (!r.metadata?.isSelesai) {
+                  const mapelName = String(r.metadata?.mapel || '-').trim();
+                  if (mapelName && !existing.mapelPending.includes(mapelName)) {
+                    existing.mapelPending.push(mapelName);
+                  }
+                } else {
+                  existing.mapelSelesaiCount += 1;
+                }
+                studentMap.set(key, existing);
+              });
+
+              const groupedPending = Array.from(studentMap.values())
+                .filter((st) => st.mapelPending.length > 0)
+                .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
               setSusulanInfo({
                 kelas: myKelas.rombel,
                 total: classSusulan.length,
                 belumSelesai: pendingSusulan.length,
-                rincian
+                sudahSelesai,
+                jumlahSiswaPending: groupedPending.length,
+                jumlahSiswaTotal: allStudentsSet.size,
+                groupedPending,
               });
+
+              if (pendingSusulan.length > 0) {
+                const susulanSessionKey = `susulan_dismissed_${normRombel}_${pendingSusulan.length}`;
+                if (!sessionStorage.getItem(susulanSessionKey)) {
+                  setShowSusulanModal(true);
+                }
+              }
             }
           }
 
           // Check pantauan siswa Alpha hari ini (Wali Kelas)
           try {
-            const resAlpha = await fetch(`/api/presensi/wali-kelas-alpha?kelas=${encodeURIComponent(myKelas.rombel)}&wali=${encodeURIComponent(foundProfile.nama)}&_t=${Date.now()}`, { cache: 'no-store' });
+            const resAlpha = await fetch(`/api/presensi/wali-kelas-alpha?kelas=${encodeURIComponent(myKelas.rombel)}&wali=${encodeURIComponent(activeDisplayName)}&_t=${Date.now()}`, { cache: 'no-store' });
             const alphaData = await resAlpha.json();
             if (alphaData.success && alphaData.totalAlpha > 0) {
               setAlphaInfo(alphaData);
@@ -152,6 +235,36 @@ export default function Home() {
     setShowAlphaModal(false);
     if (alphaInfo) {
       sessionStorage.setItem(`alpha_dismissed_${alphaInfo.tanggal}_${alphaInfo.kelas}_${alphaInfo.totalAlpha}`, '1');
+    }
+  };
+
+  const handleDismissSusulanModal = () => {
+    setShowSusulanModal(false);
+    if (susulanInfo) {
+      const normRombel = String(susulanInfo.kelas || '').trim().toUpperCase();
+      sessionStorage.setItem(`susulan_dismissed_${normRombel}_${susulanInfo.belumSelesai}`, '1');
+    }
+  };
+
+  const handleCopySusulanWa = async () => {
+    if (!susulanInfo || susulanInfo.groupedPending.length === 0) return;
+    const lines = [
+      `📢 *INFO UJIAN SUSULAN — KELAS ${susulanInfo.kelas}*`,
+      `Assalamu'alaikum Wr. Wb. Berikut daftar ananda yang masih memiliki tanggungan ujian susulan (${susulanInfo.jumlahSiswaPending} siswa / ${susulanInfo.belumSelesai} mapel):`,
+      '',
+      ...susulanInfo.groupedPending.map(
+        (st, idx) =>
+          `${idx + 1}. *${st.nama}*${st.ruang ? ` (${st.ruang})` : ''}\n   Mapel: ${st.mapelPending.join(', ')}`
+      ),
+      '',
+      'Mohon segera konfirmasi dan mengikuti ujian susulan di ruang panitia/pengawas. Terima kasih 🙏',
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedSusulanWa(true);
+      setTimeout(() => setCopiedSusulanWa(false), 2500);
+    } catch {
+      // Fallback
     }
   };
 
@@ -1023,6 +1136,235 @@ export default function Home() {
         </div>
       )}
 
+      {/* Modal Pop-up Pemberitahuan Siswa Ujian Susulan (Wali Kelas) */}
+      {!showAlphaModal && showSusulanModal && susulanInfo && susulanInfo.belumSelesai > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9998,
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              background: 'white',
+              borderRadius: '18px',
+              maxWidth: '580px',
+              width: '100%',
+              maxHeight: '88vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              overflow: 'hidden',
+            }}
+          >
+            {/* Header Modal */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                color: 'white',
+                padding: '18px 20px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.22)',
+                    borderRadius: '50%',
+                    width: '44px',
+                    height: '44px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.35rem',
+                    flexShrink: 0,
+                  }}
+                >
+                  <i className="fas fa-clipboard-list"></i>
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                    Info Ujian Susulan &mdash; Kelas {susulanInfo.kelas}
+                  </h3>
+                  <div style={{ fontSize: '0.82rem', opacity: 0.92, marginTop: '2px' }}>
+                    {susulanInfo.jumlahSiswaPending} Siswa &bull; {susulanInfo.belumSelesai} Mapel Belum Selesai
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismissSusulanModal}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.18)',
+                  border: 'none',
+                  borderRadius: '8px',
+                  color: 'white',
+                  width: '32px',
+                  height: '32px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  fontSize: '1.2rem',
+                }}
+                title="Tutup Notifikasi"
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* Body Modal */}
+            <div style={{ padding: '18px 20px', overflowY: 'auto', flex: 1 }}>
+              <div
+                style={{
+                  background: '#f0f9ff',
+                  border: '1px solid #bae6fd',
+                  borderRadius: '10px',
+                  padding: '11px 14px',
+                  marginBottom: '14px',
+                  fontSize: '0.86rem',
+                  color: '#075985',
+                  lineHeight: 1.5,
+                }}
+              >
+                <strong>Perhatian Wali Kelas {susulanInfo.kelas}:</strong> Siswa di bawah ini tercatat belum menyelesaikan ujian susulan. Mohon dibantu mengingatkan siswa / wali murid agar segera mengikuti susulan.
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {susulanInfo.groupedPending.map((st, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      border: '1px solid #bae6fd',
+                      background: '#ffffff',
+                      borderRadius: '11px',
+                      padding: '12px 14px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                      <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.94rem' }}>
+                        {idx + 1}. {st.nama}
+                      </div>
+                      {st.ruang && (
+                        <span style={{ fontSize: '0.73rem', fontWeight: 700, background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+                          {st.ruang}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {st.mapelPending.map((m, mIdx) => (
+                        <span
+                          key={mIdx}
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            background: '#fef3c7',
+                            color: '#92400e',
+                            border: '1px solid #fde68a',
+                            padding: '3px 9px',
+                            borderRadius: '6px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          <i className="fas fa-clock" style={{ color: '#d97706', fontSize: '0.72rem' }}></i>
+                          {m}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Footer Modal */}
+            <div
+              style={{
+                padding: '14px 20px',
+                background: '#f8fafc',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleCopySusulanWa}
+                  style={{
+                    background: copiedSusulanWa ? '#15803d' : '#16a34a',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '8px 13px',
+                    fontSize: '0.84rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <i className={copiedSusulanWa ? 'fas fa-check' : 'fab fa-whatsapp'}></i>
+                  {copiedSusulanWa ? 'Tersalin!' : 'Salin untuk Grup WA'}
+                </button>
+                <Link
+                  href={`/perangkat-ujian/susulan?tab=input&kelas=${encodeURIComponent(susulanInfo.kelas)}`}
+                  style={{
+                    background: '#e0f2fe',
+                    color: '#0369a1',
+                    border: '1px solid #bae6fd',
+                    borderRadius: '8px',
+                    padding: '8px 13px',
+                    fontSize: '0.84rem',
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <i className="fas fa-external-link-alt"></i> Detail Susulan
+                </Link>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismissSusulanModal}
+                style={{
+                  background: '#0284c7',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '8px 18px',
+                  fontSize: '0.86rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Mengerti &amp; Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Kartu Sambutan */}
       <div className={styles.welcomeCard}>
         <div className={styles.welcomeContent}>
@@ -1324,6 +1666,199 @@ export default function Home() {
         </div>
       )}
 
+      {/* Box Susulan Ujian Wali Kelas (Posisi Atas agar Langsung Terlihat) */}
+      {susulanInfo && (
+        <div
+          style={{
+            background: susulanInfo.belumSelesai > 0
+              ? 'linear-gradient(to right, #f0f9ff, #e0f2fe)'
+              : 'linear-gradient(to right, #f0fdf4, #dcfce7)',
+            border: susulanInfo.belumSelesai > 0 ? '1.5px solid #7dd3fc' : '1.5px solid #86efac',
+            borderRadius: '14px',
+            padding: '20px',
+            marginBottom: '24px',
+            position: 'relative',
+            overflow: 'hidden',
+            boxShadow: '0 4px 12px rgba(2, 132, 199, 0.08)',
+          }}
+        >
+          <div style={{ position: 'absolute', top: '-12px', right: '-12px', opacity: 0.09, pointerEvents: 'none' }}>
+            <i className="fas fa-clipboard-list" style={{ fontSize: '8.5rem', color: susulanInfo.belumSelesai > 0 ? '#0284c7' : '#16a34a' }}></i>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', position: 'relative', zIndex: 1 }}>
+            <div
+              style={{
+                background: susulanInfo.belumSelesai > 0 ? '#0284c7' : '#16a34a',
+                color: 'white',
+                width: '48px',
+                height: '48px',
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.4rem',
+                flexShrink: 0,
+              }}
+            >
+              <i className={susulanInfo.belumSelesai > 0 ? 'fas fa-clipboard-list' : 'fas fa-check-double'}></i>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '4px' }}>
+                <h3 style={{ margin: 0, color: susulanInfo.belumSelesai > 0 ? '#075985' : '#166534', fontSize: '1.18rem', fontWeight: 800 }}>
+                  Info Ujian Susulan &mdash; Kelas {susulanInfo.kelas}
+                </h3>
+                <span
+                  style={{
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                    background: susulanInfo.belumSelesai > 0 ? '#fef3c7' : '#bbf7d0',
+                    color: susulanInfo.belumSelesai > 0 ? '#b45309' : '#166534',
+                  }}
+                >
+                  {susulanInfo.belumSelesai > 0
+                    ? `${susulanInfo.jumlahSiswaPending} Siswa • ${susulanInfo.belumSelesai} Mapel Belum Selesai`
+                    : `Semua ${susulanInfo.total} Mapel Susulan Sudah Selesai ✓`}
+                </span>
+              </div>
+
+              {susulanInfo.belumSelesai > 0 ? (
+                <>
+                  <p style={{ margin: '0 0 12px 0', color: '#0369a1', fontSize: '0.92rem' }}>
+                    Terdapat <strong>{susulanInfo.jumlahSiswaPending} siswa</strong> ({susulanInfo.belumSelesai} mapel belum selesai, {susulanInfo.sudahSelesai} sudah selesai) yang tercatat susulan di kelas Anda:
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px', marginBottom: '14px' }}>
+                    {susulanInfo.groupedPending.map((st, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          background: 'white',
+                          border: '1px solid #bae6fd',
+                          padding: '9px 12px',
+                          borderRadius: '9px',
+                          fontSize: '0.84rem',
+                          color: '#0f172a',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
+                          <strong style={{ color: '#0f172a' }}>{idx + 1}. {st.nama}</strong>
+                          {st.ruang && (
+                            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#0369a1', background: '#e0f2fe', padding: '1px 6px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+                              {st.ruang}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                          {st.mapelPending.map((m, mIdx) => (
+                            <span
+                              key={mIdx}
+                              style={{
+                                fontSize: '0.74rem',
+                                background: '#fffbeb',
+                                color: '#92400e',
+                                border: '1px solid #fde68a',
+                                padding: '2px 7px',
+                                borderRadius: '5px',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <i className="fas fa-clock" style={{ color: '#f59e0b', marginRight: '4px', fontSize: '0.68rem' }}></i>
+                              {m}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <Link
+                      href={`/perangkat-ujian/susulan?tab=input&kelas=${encodeURIComponent(susulanInfo.kelas)}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: '#0284c7',
+                        color: 'white',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        textDecoration: 'none',
+                        fontWeight: 700,
+                        fontSize: '0.86rem',
+                      }}
+                    >
+                      <i className="fas fa-list-ul"></i> Buka Daftar Susulan Kelas {susulanInfo.kelas}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleCopySusulanWa}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: copiedSusulanWa ? '#15803d' : '#16a34a',
+                        color: 'white',
+                        border: 'none',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        fontWeight: 700,
+                        fontSize: '0.86rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <i className={copiedSusulanWa ? 'fas fa-check' : 'fab fa-whatsapp'}></i>
+                      {copiedSusulanWa ? 'Teks WA Tersalin!' : 'Salin Info ke Grup WA'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSusulanModal(true)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: 'white',
+                        color: '#0369a1',
+                        border: '1px solid #7dd3fc',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        fontWeight: 700,
+                        fontSize: '0.86rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <i className="fas fa-expand"></i> Buka Pop-up
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginTop: '4px' }}>
+                  <p style={{ margin: 0, color: '#15803d', fontSize: '0.9rem' }}>
+                    Seluruh <strong>{susulanInfo.jumlahSiswaTotal} siswa</strong> ({susulanInfo.total} mapel) susulan di kelas {susulanInfo.kelas} telah selesai melaksanakan ujian susulan.
+                  </p>
+                  <Link
+                    href={`/perangkat-ujian/susulan?tab=input&kelas=${encodeURIComponent(susulanInfo.kelas)}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: '#16a34a',
+                      color: 'white',
+                      padding: '7px 13px',
+                      borderRadius: '8px',
+                      textDecoration: 'none',
+                      fontWeight: 700,
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    <i className="fas fa-eye"></i> Lihat Riwayat Susulan
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Box Tagihan Arsip */}
       {tagihanList.length > 0 && (
         <div style={{ background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '12px', padding: '20px', marginBottom: '24px', position: 'relative', overflow: 'hidden' }}>
@@ -1385,35 +1920,6 @@ export default function Home() {
               <a href="/pengembalian-rapor" style={{ display: 'inline-block', marginTop: '16px', background: '#d97706', color: 'white', padding: '8px 16px', borderRadius: '8px', textDecoration: 'none', fontWeight: 600, fontSize: '0.9rem' }}>
                 Lihat Detail Pengembalian <i className="fas fa-arrow-right" style={{ marginLeft: '4px' }}></i>
               </a>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Box Susulan Wali Kelas */}
-      {susulanInfo && (
-        <div style={{ background: '#e0f2fe', border: '1px solid #bae6fd', borderRadius: '12px', padding: '20px', marginBottom: '24px', position: 'relative', overflow: 'hidden' }}>
-          <div style={{ position: 'absolute', top: '-10px', right: '-10px', opacity: 0.1 }}>
-            <i className="fas fa-clipboard-list" style={{ fontSize: '8rem', color: '#0284c7' }}></i>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', position: 'relative', zIndex: 1 }}>
-            <div style={{ background: '#0284c7', color: 'white', width: '48px', height: '48px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', flexShrink: 0 }}>
-              <i className="fas fa-edit"></i>
-            </div>
-            <div style={{ flex: 1 }}>
-              <h3 style={{ margin: '0 0 4px 0', color: '#075985', fontSize: '1.2rem', fontWeight: 700 }}>Info Ujian Susulan &mdash; Kelas {susulanInfo.kelas}</h3>
-              <p style={{ margin: '0 0 12px 0', color: '#0369a1', fontSize: '0.95rem' }}>
-                Ada <strong>{susulanInfo.total}</strong> mata pelajaran yang diikuti siswa susulan di kelas Anda. 
-                <strong>{susulanInfo.belumSelesai}</strong> di antaranya belum selesai.
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {susulanInfo.rincian.map((r, i) => (
-                  <div key={i} style={{ background: 'white', border: '1px solid #bae6fd', padding: '6px 12px', borderRadius: '6px', fontSize: '0.85rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <i className={r.isSelesai ? "fas fa-check-circle" : "fas fa-clock"} style={{ color: r.isSelesai ? '#10b981' : '#f59e0b' }}></i>
-                    <span><strong>{r.nama}</strong> ({r.mapel})</span>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         </div>
