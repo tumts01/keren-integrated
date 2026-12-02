@@ -427,14 +427,14 @@ export default function PenilaianDiriPage() {
 
   useEffect(() => {
     if (activeTab === 'rekap') {
-      if (isAdmin) {
+      if (!isSiswa) {
         loadRekap();
         loadCertTemplateConfig().then((cfg) => setCertTemplate(cfg));
       } else {
         setActiveTab('form');
       }
     }
-  }, [activeTab, periode, isAdmin]);
+  }, [activeTab, periode, isSiswa]);
 
   const handleCopyBelumMengisi = () => {
     if (!monitoringData) return;
@@ -726,16 +726,25 @@ export default function PenilaianDiriPage() {
 
   const handlePrintCertificateAction = async (targetStudents: RekapSiswaCert[], docTitle: string) => {
     if (!certTemplate.bgImage) {
-      const res = await Swal.fire({
-        title: 'Template Sertifikat Belum Diatur',
-        text: 'Upload desain sertifikat (PNG/JPG) dan atur posisi datanya terlebih dahulu sebelum mencetak.',
-        icon: 'info',
-        showCancelButton: true,
-        confirmButtonText: 'Atur Template Sekarang',
-        cancelButtonText: 'Batal',
-      });
-      if (res.isConfirmed) {
-        setShowCertModal(true);
+      if (isAdmin) {
+        const res = await Swal.fire({
+          title: 'Template Sertifikat Belum Diatur',
+          text: 'Upload desain sertifikat (PNG/JPG) dan atur posisi datanya terlebih dahulu sebelum mencetak.',
+          icon: 'info',
+          showCancelButton: true,
+          confirmButtonText: 'Atur Template Sekarang',
+          cancelButtonText: 'Batal',
+        });
+        if (res.isConfirmed) {
+          setShowCertModal(true);
+        }
+      } else {
+        await Swal.fire({
+          title: 'Template Sertifikat Belum Diatur',
+          text: 'Template sertifikat belum diatur oleh Admin. Silakan hubungi Admin terlebih dahulu.',
+          icon: 'info',
+          confirmButtonText: 'OK',
+        });
       }
       return;
     }
@@ -956,7 +965,7 @@ export default function PenilaianDiriPage() {
             <button className={`${styles.tab} ${activeTab === 'monitoring' ? styles.activeTab : ''}`} onClick={() => setActiveTab('monitoring')}>
               <i className="fas fa-tasks"></i> Monitoring Pengisian
             </button>
-            {isAdmin && (
+            {!isSiswa && (
               <button className={`${styles.tab} ${activeTab === 'rekap' ? styles.activeTab : ''}`} onClick={() => setActiveTab('rekap')}>
                 <i className="fas fa-chart-bar"></i> Rekapitulasi Poin
               </button>
@@ -2234,31 +2243,33 @@ export default function PenilaianDiriPage() {
         </div>
       )}
 
-      {activeTab === 'rekap' && isAdmin && (
+      {activeTab === 'rekap' && !isSiswa && (
         <div className={styles.card} style={{ maxWidth: '100%', width: '95%', margin: '20px auto', padding: '30px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: 16 }}>
             <h2 style={{ margin: 0 }}><i className="fas fa-trophy"></i> Rekapitulasi Poin Karakter ({periode})</h2>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => setShowCertModal(true)}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '6px',
-                  border: '1px solid #0ea5e9',
-                  background: certTemplate.bgImage ? '#f0f9ff' : '#0ea5e9',
-                  color: certTemplate.bgImage ? '#0369a1' : '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '0.88rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <i className="fas fa-sliders-h"></i>
-                {certTemplate.bgImage ? 'Atur Template Sertifikat ✓' : 'Atur Template Sertifikat'}
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowCertModal(true)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '6px',
+                    border: '1px solid #0ea5e9',
+                    background: certTemplate.bgImage ? '#f0f9ff' : '#0ea5e9',
+                    color: certTemplate.bgImage ? '#0369a1' : '#ffffff',
+                    fontWeight: 600,
+                    fontSize: '0.88rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <i className="fas fa-sliders-h"></i>
+                  {certTemplate.bgImage ? 'Atur Template Sertifikat ✓' : 'Atur Template Sertifikat'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleBulkPrintCertificates}
@@ -2451,7 +2462,7 @@ export default function PenilaianDiriPage() {
       )}
 
       <SertifikatKarakterModal
-        isOpen={showCertModal}
+        isOpen={isAdmin && showCertModal}
         onClose={() => setShowCertModal(false)}
         initialTemplate={certTemplate}
         onSaved={(saved) => setCertTemplate(saved)}
