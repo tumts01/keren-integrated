@@ -1,6 +1,6 @@
 .container {
-  padding: 24px;
-  max-width: 1100px;
+  padding: 20px 24px;
+  max-width: 1380px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -364,35 +364,67 @@
 .emptyCell { text-align: center; padding: 40px; color: #94a3b8; }
 
 /* ==============================
-   ACTION BUTTONS (Cetak)
+   ACTION BUTTONS (Rekap Data)
 ================================ */
+.actionGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
 .actionBtn {
   display: inline-flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 3px;
-  background: #f1f5f9;
-  color: #475569;
-  border: 1px solid #e2e8f0;
-  padding: 6px 10px;
-  border-radius: 10px;
-  font-size: 0.82rem;
+  justify-content: center;
+  gap: 5px;
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.1;
   cursor: pointer;
-  transition: all 0.2s;
-  min-width: 72px;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+  height: 28px;
 }
 
-.actionBtn i { font-size: 1rem; }
-.actionBtn span { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.2px; }
-.actionBtn:hover { background: #e2e8f0; color: #1e293b; }
+.actionBtn i { font-size: 0.75rem; }
+.actionBtn span { font-size: 0.73rem; font-weight: 600; letter-spacing: 0.1px; }
+.actionBtn:hover:not(:disabled) { background: #e2e8f0; color: #0f172a; border-color: #94a3b8; }
+.actionBtn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.actionBtnAmber {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+.actionBtnAmber:hover:not(:disabled) { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+
+.actionBtnEmerald {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+.actionBtnEmerald:hover:not(:disabled) { background: #d1fae5; color: #065f46; border-color: #34d399; }
 
 .actionBtnGreen {
-  background: #f0fdf4;
-  color: #15803d;
-  border-color: #86efac;
+  background: #f0f9ff;
+  color: #0369a1;
+  border-color: #bae6fd;
 }
+.actionBtnGreen:hover:not(:disabled) { background: #e0f2fe; color: #075985; border-color: #38bdf8; }
 
-.actionBtnGreen:hover { background: #dcfce7; }
+.actionBtnRed {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+.actionBtnRed:hover:not(:disabled) { background: #fee2e2; color: #b91c1c; border-color: #f87171; }
 
 /* ==============================
    BADGES

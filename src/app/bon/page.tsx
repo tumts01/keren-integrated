@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef, useMemo } from 'react';
+import Swal from 'sweetalert2';
 import styles from './Bon.module.css';
 
 // ===== SATUAN OPTIONS =====
@@ -592,6 +593,72 @@ function TabRekap({ onPrint }: { onPrint: (url: string) => void }) {
   const [editBon, setEditBon] = useState<any | null>(null);
   const [editRealisasiBon, setEditRealisasiBon] = useState<any | null>(null);
   const [tokoList, setTokoList] = useState<any[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDeleteBon = async (item: any) => {
+    const noBon = item['NoBon'] || item['ID'] || '';
+    if (!noBon) return;
+
+    const isSelesai = (item['Status'] || '').toLowerCase() === 'selesai';
+    const nominal = formatRp(item['JumlahDiminta'] || item['JumlahUang']);
+
+    const confirm = await Swal.fire({
+      title: 'Hapus Data BON?',
+      html: `
+        <div style="text-align: left; font-size: 0.9rem; line-height: 1.55;">
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px;">
+            <div><strong>No BON:</strong> ${noBon}</div>
+            <div><strong>Pemohon:</strong> ${item['Nama'] || '-'}</div>
+            <div><strong>Keperluan:</strong> ${item['Keperluan'] || '-'}</div>
+            <div><strong>Nominal:</strong> ${nominal}</div>
+          </div>
+          <p style="margin: 0; color: #dc2626; font-size: 0.82rem;">
+            ${isSelesai
+              ? 'Data BON beserta laporan realisasi terkait akan dihapus permanen dari spreadsheet.'
+              : 'Data pengajuan BON ini akan dihapus permanen dari spreadsheet.'}
+          </p>
+        </div>
+      `,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Ya, Hapus',
+      cancelButtonText: 'Batal',
+    });
+
+    if (!confirm.isConfirmed) return;
+
+    setDeletingId(noBon);
+    try {
+      const res = await fetch('/api/bon', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          noBon,
+          nama: item['Nama'] || '',
+          tanggal: item['Tanggal'] || '',
+          keperluan: item['Keperluan'] || '',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Gagal menghapus data BON');
+      }
+      Swal.fire({
+        icon: 'success',
+        title: 'Terhapus!',
+        text: `Data BON ${noBon} berhasil dihapus.`,
+        timer: 1500,
+        showConfirmButton: false,
+      });
+      await fetchData();
+    } catch (err: any) {
+      Swal.fire('Gagal', err?.message || 'Terjadi kesalahan saat menghapus data BON.', 'error');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const handleEditRealisasiClick = async (item: any) => {
     setLoading(true);
@@ -687,7 +754,7 @@ function TabRekap({ onPrint }: { onPrint: (url: string) => void }) {
             <thead>
               <tr>
                 <th>No BON</th><th>Tanggal</th><th>Pemohon</th><th>Keperluan</th>
-                <th>Diminta</th><th>Realisasi</th><th>Status</th><th style={{ minWidth: 160 }}>Aksi</th>
+                <th>Diminta</th><th>Realisasi</th><th>Status</th><th style={{ minWidth: 270 }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -695,31 +762,34 @@ function TabRekap({ onPrint }: { onPrint: (url: string) => void }) {
                 <tr><td colSpan={8} className={styles.emptyCell}><i className="fas fa-spinner fa-spin"></i> Memuat...</td></tr>
               ) : data.length === 0 ? (
                 <tr><td colSpan={8} className={styles.emptyCell}>Tidak ada data BON</td></tr>
-              ) : data.map((item, idx) => (
-                <tr key={idx}>
-                  <td style={{ fontWeight: 700, color: 'var(--primary)', fontSize: '0.78rem' }}>{item['NoBon'] || item['ID'] || '-'}</td>
-                  <td style={{ fontSize: '0.82rem' }}>{item['Tanggal'] || '-'}</td>
-                  <td>
-                    <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{item['Nama'] || '-'}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{item['Jabatan'] || '-'}</div>
+              ) : data.map((item, idx) => {
+                const rowId = item['NoBon'] || item['ID'] || '';
+                const isSelesai = (item['Status'] || '').toLowerCase() === 'selesai';
+                const isDeleting = deletingId === rowId;
+                return (
+                <tr key={rowId || idx}>
+                  <td style={{ fontWeight: 700, color: 'var(--primary)', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>{rowId || '-'}</td>
+                  <td style={{ fontSize: '0.82rem', whiteSpace: 'nowrap' }}>{item['Tanggal'] || '-'}</td>
+                  <td style={{ minWidth: 145 }}>
+                    <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{item['Nama'] || '-'}</div>
+                    <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{item['Jabatan'] || '-'}</div>
                   </td>
-                  <td style={{ maxWidth: 180, fontSize: '0.82rem' }}>{item['Keperluan'] || '-'}</td>
-                  <td style={{ fontWeight: 600, fontSize: '0.85rem' }}>{formatRp(item['JumlahDiminta'] || item['JumlahUang'])}</td>
-                  <td style={{ fontWeight: 600, fontSize: '0.85rem', color: '#10b981' }}>
+                  <td style={{ maxWidth: 230, fontSize: '0.82rem' }}>{item['Keperluan'] || '-'}</td>
+                  <td style={{ fontWeight: 600, fontSize: '0.84rem', whiteSpace: 'nowrap' }}>{formatRp(item['JumlahDiminta'] || item['JumlahUang'])}</td>
+                  <td style={{ fontWeight: 600, fontSize: '0.84rem', color: '#10b981', whiteSpace: 'nowrap' }}>
                     {item['JumlahRealisasi'] ? formatRp(item['JumlahRealisasi']) : '-'}
                   </td>
-                  <td>
-                    <span className={`${styles.badge} ${(item['Status'] || '').toLowerCase() === 'selesai' ? styles.badgeOk : styles.badgePending}`}>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <span className={`${styles.badge} ${isSelesai ? styles.badgeOk : styles.badgePending}`}>
                       {item['Status'] || 'Draft'}
                     </span>
                   </td>
                   <td>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {/* Tombol Edit — tampil untuk status selain Selesai */}
-                      {(item['Status'] || 'Draft').toLowerCase() !== 'selesai' && (
+                    <div className={styles.actionGroup}>
+                      {!isSelesai && (
                         <button
-                          className={`${styles.actionBtn}`}
-                          style={{ background: '#fef3c7', color: '#d97706', borderColor: '#fde68a' }}
+                          type="button"
+                          className={`${styles.actionBtn} ${styles.actionBtnAmber}`}
                           onClick={() => setEditBon(item)}
                           title="Edit Pengajuan BON"
                         >
@@ -727,44 +797,70 @@ function TabRekap({ onPrint }: { onPrint: (url: string) => void }) {
                           <span>Edit</span>
                         </button>
                       )}
-                      <button className={styles.actionBtn} onClick={() => {
-                        const id = encodeURIComponent(item['NoBon'] || item['ID']);
-                        onPrint(`/bon/cetak/${id}`);
-                      }} title="Cetak Pengajuan BON">
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        onClick={() => {
+                          const id = encodeURIComponent(rowId);
+                          onPrint(`/bon/cetak/${id}`);
+                        }}
+                        title="Cetak Pengajuan BON"
+                      >
                         <i className="fas fa-print"></i>
-                        <span>Cetak BON</span>
+                        <span>BON</span>
                       </button>
                       <button
-                        className={styles.actionBtn}
-                        style={{ background: '#ecfdf5', color: '#059669', borderColor: '#a7f3d0' }}
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.actionBtnEmerald}`}
                         onClick={() => {
-                          const id = encodeURIComponent(item['NoBon'] || item['ID']);
+                          const id = encodeURIComponent(rowId);
                           onPrint(`/bon/cetak-nota/${id}`);
                         }}
                         title="Cetak Nota TU resmi (tertanda tangan Kepala TU)"
                       >
                         <i className="fas fa-file-invoice"></i>
-                        <span>Cetak Nota TU</span>
+                        <span>Nota TU</span>
                       </button>
-                      {(item['Status'] || '').toLowerCase() === 'selesai' && (
+                      {isSelesai && (
                         <>
-                          <button className={`${styles.actionBtn}`} style={{ background: '#fef3c7', color: '#d97706', borderColor: '#fde68a' }} onClick={() => handleEditRealisasiClick(item)} title="Edit Laporan Realisasi">
+                          <button
+                            type="button"
+                            className={`${styles.actionBtn} ${styles.actionBtnAmber}`}
+                            onClick={() => handleEditRealisasiClick(item)}
+                            title="Edit Laporan Realisasi"
+                          >
                             <i className="fas fa-edit"></i>
                             <span>Edit Realisasi</span>
                           </button>
-                          <button className={`${styles.actionBtn} ${styles.actionBtnGreen}`} onClick={() => {
-                            const id = encodeURIComponent(item['NoBon'] || item['ID']);
-                            onPrint(`/bon/cetak-realisasi/${id}`);
-                          }} title="Cetak Laporan Realisasi">
+                          <button
+                            type="button"
+                            className={`${styles.actionBtn} ${styles.actionBtnGreen}`}
+                            onClick={() => {
+                              const id = encodeURIComponent(rowId);
+                              onPrint(`/bon/cetak-realisasi/${id}`);
+                            }}
+                            title="Cetak Laporan Realisasi"
+                          >
                             <i className="fas fa-file-alt"></i>
-                            <span>Cetak Realisasi</span>
+                            <span>Realisasi</span>
                           </button>
                         </>
                       )}
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.actionBtnRed}`}
+                        disabled={isDeleting}
+                        onClick={() => handleDeleteBon(item)}
+                        title="Hapus Data BON"
+                      >
+                        <i className={isDeleting ? 'fas fa-spinner fa-spin' : 'fas fa-trash-alt'}></i>
+                        <span>{isDeleting ? 'Menghapus...' : 'Hapus'}</span>
+                      </button>
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

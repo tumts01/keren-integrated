@@ -133,7 +133,7 @@ export async function GET(request: Request) {
     const totalNominal = data.reduce((s, i) => s + (parseFloat(i['JumlahDiminta'] || i['JumlahUang'] || '0')), 0);
 
     return NextResponse.json({ data, stats: { total, selesai, belumLapor, totalNominal }, saldoMap }, {
-      headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' }
+      headers: { 'Cache-Control': 'private, no-cache, no-store, max-age=0, must-revalidate' }
     });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -150,5 +150,85 @@ export async function POST(request: Request) {
     return NextResponse.json({ noBon });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    let noBon = searchParams.get('noBon') || '';
+    let nama = searchParams.get('nama') || '';
+    let tanggal = searchParams.get('tanggal') || '';
+    let keperluan = searchParams.get('keperluan') || '';
+
+    if (!noBon) {
+      try {
+        const body = await request.json();
+        noBon = body.noBon || '';
+        nama = body.nama || '';
+        tanggal = body.tanggal || '';
+        keperluan = body.keperluan || '';
+      } catch {
+        // ignore empty body
+      }
+    }
+
+    if (!noBon) {
+      return NextResponse.json({ success: false, error: 'NoBon wajib diisi' }, { status: 400 });
+    }
+
+    const doc = await getBontuDoc();
+    const sheet = doc.sheetsByTitle['BonData'];
+    const rows = await sheet.getRows();
+
+    let targetRow: any = null;
+    if (noBon.startsWith('SISA-')) {
+      const parts = noBon.split('-');
+      const rowIdx = parseInt(parts[parts.length - 1], 10) - 1;
+      const expectedNama = parts.slice(1, -1).join('-');
+
+      if (!isNaN(rowIdx) && rowIdx >= 0 && rowIdx < rows.length) {
+        const candidate = rows[rowIdx];
+        const actualNama = (candidate.get('Nama') || '').trim().split(' ')[0].toUpperCase();
+        if (!candidate.get('NoBon') && !candidate.get('ID') && actualNama === expectedNama) {
+          targetRow = candidate;
+        }
+      }
+
+      if (!targetRow) {
+        targetRow = rows.find((r: any) => {
+          if (r.get('NoBon') || r.get('ID')) return false;
+          const matchNama = nama
+            ? (r.get('Nama') || '').trim().toLowerCase() === nama.trim().toLowerCase()
+            : (r.get('Nama') || '').trim().toUpperCase().startsWith(expectedNama);
+          const matchTgl = !tanggal || (r.get('Tanggal') || '').trim() === tanggal.trim();
+          const matchKep = !keperluan || (r.get('Keperluan') || '').trim() === keperluan.trim();
+          return matchNama && matchTgl && matchKep;
+        });
+      }
+    } else {
+      targetRow = rows.find((r: any) => r.get('NoBon') === noBon || r.get('ID') === noBon);
+    }
+
+    if (!targetRow) {
+      return NextResponse.json({ success: false, error: `Data BON "${noBon}" tidak ditemukan` }, { status: 404 });
+    }
+
+    await targetRow.delete();
+
+    // Hapus juga data realisasi terkait di BelanjaBukti (jika ada)
+    const buktiSheet = doc.sheetsByTitle['BelanjaBukti'];
+    if (buktiSheet && !noBon.startsWith('SISA-')) {
+      const buktiRows = await buktiSheet.getRows();
+      const matchedBukti = buktiRows.filter((r: any) => r.get('NoBon') === noBon || r.get('BonID') === noBon);
+      for (let i = matchedBukti.length - 1; i >= 0; i--) {
+        await matchedBukti[i].delete();
+      }
+    }
+
+    return NextResponse.json({ success: true, message: `Data BON ${noBon} berhasil dihapus` });
+  } catch (error: any) {
+    console.error('Delete BON error:', error);
+    return NextResponse.json({ success: false, error: error.message || 'Gagal menghapus BON' }, { status: 500 });
   }
 }
