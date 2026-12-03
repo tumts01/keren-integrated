@@ -148,6 +148,15 @@ export default function PersuratanPage() {
   const [mutasiPindahKe, setMutasiPindahKe] = useState('');
   const [mutasiAlasan, setMutasiAlasan] = useState('Permintaan Orang Tua');
 
+  // New States for Surat Kesediaan Menerima Mutasi Siswa (Mutasi Masuk)
+  const [masukNama, setMasukNama] = useState('');
+  const [masukJk, setMasukJk] = useState('Perempuan');
+  const [masukNisn, setMasukNisn] = useState('');
+  const [masukTtl, setMasukTtl] = useState('');
+  const [masukAlamat, setMasukAlamat] = useState('');
+  const [masukKelas, setMasukKelas] = useState('VII (Tujuh)');
+  const [masukAsalSekolah, setMasukAsalSekolah] = useState('');
+
   const formatKelasMutasi = (rombelRaw?: string) => {
     const r = String(rombelRaw || '').trim().toUpperCase();
     if (!r) return '';
@@ -334,6 +343,13 @@ export default function PersuratanPage() {
     setMutasiTanggalKeluar(record.mutasiTanggalKeluar || record.tanggal || '');
     setMutasiPindahKe(record.mutasiPindahKe || '');
     setMutasiAlasan(record.mutasiAlasan || 'Permintaan Orang Tua');
+    setMasukNama(record.masukNama || record.siswa?.nama || '');
+    setMasukJk(record.masukJk || formatJenisKelaminMutasi(record.siswa?.jenisKelamin));
+    setMasukNisn(record.masukNisn || record.siswa?.nisn || '');
+    setMasukTtl(record.masukTtl || '');
+    setMasukAlamat(record.masukAlamat || record.siswa?.alamat || '');
+    setMasukKelas(record.masukKelas || 'VII (Tujuh)');
+    setMasukAsalSekolah(record.masukAsalSekolah || record.siswa?.sekolahSebelumnya || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     
     // Otomatis langsung membuka dialog print setelah form terisi 
@@ -370,6 +386,13 @@ export default function PersuratanPage() {
       mutasiTanggalKeluar,
       mutasiPindahKe,
       mutasiAlasan,
+      masukNama,
+      masukJk,
+      masukNisn,
+      masukTtl,
+      masukAlamat,
+      masukKelas,
+      masukAsalSekolah,
     };
     // Simpan ke Google Sheets (cross-device)
     fetch('/api/persuratan', {
@@ -1822,6 +1845,7 @@ export default function PersuratanPage() {
                                   <div style={{ fontSize: '0.8rem', color: '#475569' }}>
                                     <span style={{ background: '#e0e7ff', color: '#4338ca', padding: '2px 8px', borderRadius: '10px', fontSize: '0.75rem', marginRight: '6px' }}>{r.jenis}</span>
                                     {r.siswa?.nama && <span style={{ marginRight: '4px' }}>• {r.siswa.nama}</span>}
+                                    {!r.siswa?.nama && r.masukNama && <span style={{ marginRight: '4px' }}>• {r.masukNama}</span>}
                                     {r.siswaList?.length > 0 && <span style={{ marginRight: '4px' }}>• {r.siswaList.length} siswa</span>}
                                     {r.guruTugas?.length > 0 && <span style={{ marginRight: '4px' }}>• {r.guruTugas.map((g: any) => g.guru.nama).join(', ')}</span>}
                                   </div>
@@ -1884,10 +1908,18 @@ export default function PersuratanPage() {
                       setMutasiTanggalKeluar(generateTanggal);
                       setMutasiPindahKe('');
                       setMutasiAlasan('Permintaan Orang Tua');
+                      setMasukNama('');
+                      setMasukJk('Perempuan');
+                      setMasukNisn('');
+                      setMasukTtl('');
+                      setMasukAlamat('');
+                      setMasukKelas('VII (Tujuh)');
+                      setMasukAsalSekolah('');
                     }}
                   >
                     <option value="Surat Keterangan Aktif Siswa">Surat Keterangan Aktif Siswa</option>
                     <option value="Surat Keterangan Pindah / Mutasi">Surat Keterangan Pindah / Mutasi</option>
+                    <option value="Surat Kesediaan Menerima Mutasi Siswa">Surat Kesediaan Menerima Mutasi Siswa</option>
                     <option value="Surat Permohonan Izin">Surat Permohonan Izin</option>
                     <option value="Surat Tugas">Surat Tugas</option>
                     <option value="Surat Undangan GTK">Surat Undangan GTK</option>
@@ -1917,6 +1949,8 @@ export default function PersuratanPage() {
                         ? "Contoh: 115/YPA/MTs-01.A.1/VI/2026" 
                         : generateJenis === 'Surat Keterangan Pindah / Mutasi'
                         ? "Contoh: 535/YPA/MTs-01.A.3/X/2026"
+                        : generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa'
+                        ? "Contoh: 594/YPA/MTs.S.2/XI/2026"
                         : generateJenis === 'Surat Undangan GTK'
                         ? "Contoh: 329/YPA/MTs-01.P.8/VII/2026"
                         : "Contoh: 309/YPA/MTs-01.A.8/VII/2026"
@@ -2027,10 +2061,12 @@ export default function PersuratanPage() {
                   </div>
                 )}
 
-                {(generateJenis === 'Surat Keterangan Aktif Siswa' || generateJenis === 'Surat Keterangan Pindah / Mutasi' || generateJenis === 'Surat Permohonan Izin') && (
+                {(generateJenis === 'Surat Keterangan Aktif Siswa' || generateJenis === 'Surat Keterangan Pindah / Mutasi' || generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa' || generateJenis === 'Surat Permohonan Izin') && (
                   <div className={styles.infoGroup} style={{ position: 'relative' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem', marginBottom: 0 }}>Pilih Siswa <span style={{ color: 'red' }}>*</span></label>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem', marginBottom: 0 }}>
+                        {generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa' ? 'Cari Siswa dari Buku Induk (Opsional — bisa langsung isi manual di bawah)' : <>Pilih Siswa <span style={{ color: 'red' }}>*</span></>}
+                      </label>
                       {generateJenis === 'Surat Permohonan Izin' && (
                         <button 
                           type="button"
@@ -2088,7 +2124,7 @@ export default function PersuratanPage() {
                           key={siswa.id} 
                           style={{ padding: '12px 16px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9' }}
                           onClick={() => {
-                            if (generateJenis === 'Surat Keterangan Aktif Siswa' || generateJenis === 'Surat Keterangan Pindah / Mutasi') {
+                            if (generateJenis === 'Surat Keterangan Aktif Siswa' || generateJenis === 'Surat Keterangan Pindah / Mutasi' || generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa') {
                               setGenerateSiswa(siswa);
                               setSearchSiswaTerm(siswa.nama);
                               if (generateJenis === 'Surat Keterangan Pindah / Mutasi') {
@@ -2098,6 +2134,14 @@ export default function PersuratanPage() {
                                 setMutasiAlamatOrtu(siswa.alamat || siswa.alamatWali || '');
                                 setMutasiTanggalMasuk(siswa.tanggalDiterima || '');
                                 setMutasiTanggalKeluar(generateTanggal || new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' }));
+                              } else if (generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa') {
+                                setMasukNama(siswa.nama || '');
+                                setMasukJk(formatJenisKelaminMutasi(siswa.jenisKelamin));
+                                setMasukNisn(siswa.nisn || '');
+                                setMasukTtl([siswa.tempatLahir, siswa.tanggalLahir].filter(Boolean).join(', '));
+                                setMasukAlamat(siswa.alamat || siswa.alamatWali || '');
+                                setMasukKelas(formatKelasMutasi(siswa.rombel) || 'VII (Tujuh)');
+                                setMasukAsalSekolah(siswa.sekolahSebelumnya || siswa.asalSekolah || '');
                               }
                             } else {
                               if (!generateSiswaList.find(s => s.id === siswa.id)) {
@@ -2197,6 +2241,82 @@ export default function PersuratanPage() {
                         placeholder="Contoh: Permintaan Orang Tua"
                         value={mutasiAlasan}
                         onChange={(e) => setMutasiAlasan(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
+
+                {generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa' && (
+                  <>
+                    <div className={styles.infoGroup}>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Nama Siswa <span style={{ color: 'red' }}>*</span></label>
+                      <input
+                        type="text"
+                        className={styles.searchInput}
+                        placeholder="Contoh: BILLATUS ZAHYATIL ILYA"
+                        value={masukNama}
+                        onChange={(e) => setMasukNama(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.infoGroup}>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Jenis Kelamin <span style={{ color: 'red' }}>*</span></label>
+                      <select
+                        className={styles.searchInput}
+                        value={masukJk}
+                        onChange={(e) => setMasukJk(e.target.value)}
+                      >
+                        <option value="Laki-Laki">Laki-Laki</option>
+                        <option value="Perempuan">Perempuan</option>
+                      </select>
+                    </div>
+                    <div className={styles.infoGroup}>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>NISN <span style={{ color: 'red' }}>*</span></label>
+                      <input
+                        type="text"
+                        className={styles.searchInput}
+                        placeholder="Contoh: 0134334994"
+                        value={masukNisn}
+                        onChange={(e) => setMasukNisn(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.infoGroup}>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Tempat, Tanggal Lahir <span style={{ color: 'red' }}>*</span></label>
+                      <input
+                        type="text"
+                        className={styles.searchInput}
+                        placeholder="Contoh: Malang, 26 Agustus 2013"
+                        value={masukTtl}
+                        onChange={(e) => setMasukTtl(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.infoGroup}>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Alamat <span style={{ color: 'red' }}>*</span></label>
+                      <textarea
+                        className={styles.searchInput}
+                        style={{ resize: 'vertical', minHeight: '72px', padding: '10px 14px', borderRadius: '14px' }}
+                        placeholder="Contoh: Dsn. Songsong RT 04 RW 02 Ardimulyo, Singosari, Malang, Jawa Timur"
+                        value={masukAlamat}
+                        onChange={(e) => setMasukAlamat(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.infoGroup}>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Kelas <span style={{ color: 'red' }}>*</span></label>
+                      <input
+                        type="text"
+                        className={styles.searchInput}
+                        placeholder="Contoh: VII (Tujuh) atau 7"
+                        value={masukKelas}
+                        onChange={(e) => setMasukKelas(e.target.value)}
+                      />
+                    </div>
+                    <div className={styles.infoGroup}>
+                      <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Asal Sekolah / Madrasah <span style={{ color: 'red' }}>*</span></label>
+                      <input
+                        type="text"
+                        className={styles.searchInput}
+                        placeholder="Contoh: SMP ISLAM NAILUL FAALAH"
+                        value={masukAsalSekolah}
+                        onChange={(e) => setMasukAsalSekolah(e.target.value)}
                       />
                     </div>
                   </>
@@ -2303,6 +2423,14 @@ export default function PersuratanPage() {
                         !mutasiTanggalKeluar ||
                         !mutasiPindahKe ||
                         !mutasiAlasan
+                      )) ||
+                      (generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa' && (
+                        !masukNama ||
+                        !masukNisn ||
+                        !masukTtl ||
+                        !masukAlamat ||
+                        !masukKelas ||
+                        !masukAsalSekolah
                       )) ||
                       (generateJenis === 'Surat Permohonan Izin' && (
                         generateSiswaList.length === 0 || 
@@ -2601,7 +2729,7 @@ export default function PersuratanPage() {
         )}
 
         {/* Print Template - Hidden on screen, shown on print */}
-        {activeTab === 'generate' && ((generateJenis === 'Surat Keterangan Aktif Siswa' && generateSiswa) || (generateJenis === 'Surat Keterangan Pindah / Mutasi' && generateSiswa) || (generateJenis === 'Surat Permohonan Izin' && generateSiswaList.length > 0) || (generateJenis === 'Surat Tugas' && generateGuruTugas.length > 0) || (generateJenis === 'Surat Undangan GTK' && generateNomor)) && (
+        {activeTab === 'generate' && ((generateJenis === 'Surat Keterangan Aktif Siswa' && generateSiswa) || (generateJenis === 'Surat Keterangan Pindah / Mutasi' && generateSiswa) || (generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa' && Boolean(masukNama)) || (generateJenis === 'Surat Permohonan Izin' && generateSiswaList.length > 0) || (generateJenis === 'Surat Tugas' && generateGuruTugas.length > 0) || (generateJenis === 'Surat Undangan GTK' && generateNomor)) && (
           <div className={`${styles.printOnly} print-area`}>
             <div className={styles.kopSurat}>
               <img src="/kop_surat_mts.png" alt="Kop Surat MTs Almaarif 01" />
@@ -2759,6 +2887,105 @@ export default function PersuratanPage() {
                 }}>
                   <p style={{ margin: '0 0 4px 0', fontSize: '12pt' }}>Singosari, {generateTanggal || mutasiTanggalKeluar}</p>
                   <p style={{ margin: '0 0 78px 0', fontSize: '12pt' }}>Kepala Madrasah</p>
+                  <p style={{ margin: 0, fontSize: '12pt', fontWeight: 'bold', textDecoration: 'underline' }}>Dwi Retno Palupi, M.Pd.</p>
+                </div>
+              </div>
+            ) : generateJenis === 'Surat Kesediaan Menerima Mutasi Siswa' ? (
+              <div style={{ fontFamily: "'Times New Roman', Times, serif", fontSize: '12pt', color: 'black', lineHeight: '1.45' }}>
+                <div style={{ textAlign: 'center', marginTop: '8px', marginBottom: '18px' }}>
+                  <div style={{ fontSize: '12pt', fontWeight: 'bold', textDecoration: 'underline', margin: '0 0 3px 0', letterSpacing: '0.3px' }}>
+                    SURAT KESEDIAAN MENERIMA MUTASI SISWA
+                  </div>
+                  <div style={{ fontSize: '12pt', margin: 0 }}>
+                    Nomor: {generateNomor || '.../YPA/MTs.S.2/XI/2026'}
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '14px', fontSize: '12pt', lineHeight: '1.4' }}>
+                  <div>Yth. Kepala {masukAsalSekolah || '-'}</div>
+                  <div>di Tempat</div>
+                </div>
+
+                <p style={{ margin: '0 0 10px 0', fontSize: '12pt', fontStyle: 'italic' }}>
+                  Assalamu&apos;alaikum Wr. Wb.
+                </p>
+
+                <p style={{ margin: '0 0 10px 0', fontSize: '12pt', textAlign: 'justify', lineHeight: '1.45' }}>
+                  Yang bertanda tangan di bawah ini, Kepala Madrasah Tsanawiyah Almaarif 01 Singosari, menerangkan bahwa berdasarkan permohonan mutasi dari orang tua/wali peserta didik:
+                </p>
+
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12pt', fontFamily: "'Times New Roman', Times, serif", lineHeight: '1.45', marginBottom: '12px' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ width: '210px', padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>Nama</td>
+                      <td style={{ width: '16px', padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>:</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt', fontWeight: 'bold' }}>{(masukNama || '-').toUpperCase()}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>Jenis Kelamin</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>:</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>{masukJk || '-'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>NISN</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>:</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>{masukNisn || '-'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>Tempat, Tanggal Lahir</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>:</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>{(masukTtl || '-').toUpperCase()}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>Alamat</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>:</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt', whiteSpace: 'pre-line' }}>{masukAlamat || '-'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>Kelas</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>:</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>{masukKelas || '-'}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>Asal Sekolah</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>:</td>
+                      <td style={{ padding: '3px 0', verticalAlign: 'top', fontSize: '12pt' }}>{masukAsalSekolah || '-'}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <p style={{ margin: '0 0 8px 0', fontSize: '12pt', textAlign: 'justify', lineHeight: '1.45' }}>
+                  Dengan ini menyatakan bahwa peserta didik tersebut di atas pada prinsipnya bersedia kami terima di MTs Almaarif 01 Singosari, apabila memenuhi persyaratan sebagai berikut:
+                </p>
+
+                <ol style={{ margin: '0 0 12px 0', paddingLeft: '24px', fontSize: '12pt', lineHeight: '1.45' }}>
+                  <li>Surat Keterangan Pindah/Mutasi dari Madrasah/Sekolah Asal;</li>
+                  <li>Surat Keterangan Mutasi dari EMIS/Dapodik;</li>
+                  <li>Buku Rapor (asli dan lengkap);</li>
+                  <li>Fotokopi Ijazah SD/MI (1 lembar);</li>
+                  <li>Fotokopi Kartu Keluarga (1 lembar).</li>
+                </ol>
+
+                <p style={{ margin: '0 0 10px 0', fontSize: '12pt', textAlign: 'justify', lineHeight: '1.45' }}>
+                  Demikian surat keterangan ini kami sampaikan untuk dapat dipergunakan sebagaimana mestinya. Atas perhatian dan kerja sama Bapak/Ibu, kami sampaikan terima kasih.
+                </p>
+
+                <p style={{ margin: '0 0 18px 0', fontSize: '12pt', fontStyle: 'italic' }}>
+                  Wassalamu&apos;alaikum Wr. Wb.
+                </p>
+
+                <div style={{
+                  marginTop: '14px',
+                  marginLeft: 'auto',
+                  width: '260px',
+                  textAlign: 'left',
+                  fontSize: '12pt',
+                  fontFamily: "'Times New Roman', Times, serif",
+                  breakInside: 'avoid',
+                  pageBreakInside: 'avoid'
+                }}>
+                  <p style={{ margin: '0 0 4px 0', fontSize: '12pt' }}>Singosari, {generateTanggal}</p>
+                  <p style={{ margin: '0 0 72px 0', fontSize: '12pt' }}>Kepala Madrasah</p>
                   <p style={{ margin: 0, fontSize: '12pt', fontWeight: 'bold', textDecoration: 'underline' }}>Dwi Retno Palupi, M.Pd.</p>
                 </div>
               </div>
@@ -2931,7 +3158,7 @@ export default function PersuratanPage() {
               </>
             )}
 
-            {generateJenis !== 'Surat Undangan GTK' && generateJenis !== 'Surat Keterangan Pindah / Mutasi' && (
+            {generateJenis !== 'Surat Undangan GTK' && generateJenis !== 'Surat Keterangan Pindah / Mutasi' && generateJenis !== 'Surat Kesediaan Menerima Mutasi Siswa' && (
               <div style={{
                 marginTop: generateJenis === 'Surat Permohonan Izin' ? '10px' : '20px',
                 marginLeft: 'auto',
