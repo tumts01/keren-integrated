@@ -1127,14 +1127,13 @@ export default function ModalPemetaanJadwalTes({
 
     if (activeList.length === 0) return;
     const tglLabel = override?.tanggalLabel || formatTanggalTesIndo(activeTanggal);
-    const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
     const sheetsHtml = activeExaminers
       .map((ex, eIdx) => {
         const exItems = activeList.filter(m => m.examinerIndex === eIdx);
         const rowsHtml =
           exItems.length === 0
-            ? `<tr><td colspan="8" style="text-align:center; padding: 14px; color:#64748b;">Tidak ada peserta terjadwal.</td></tr>`
+            ? `<tr><td colspan="7" style="text-align:center; padding: 14px; color:#64748b;">Tidak ada peserta terjadwal.</td></tr>`
             : exItems
                 .map((m, idx) => {
                   const s = activeSessions[m.sesiIndex];
@@ -1146,7 +1145,6 @@ export default function ModalPemetaanJadwalTes({
                       <td style="font-weight:700;">${escHtml(m.namaLengkap)}</td>
                       <td>${escHtml(m.jalurPendaftaran)}</td>
                       <td>${escHtml(m.asalSekolah)}</td>
-                      <td style="font-size:8pt;">${escHtml(m.distance.detectedArea)}</td>
                       <td></td>
                     </tr>
                   `;
@@ -1155,7 +1153,6 @@ export default function ModalPemetaanJadwalTes({
 
         return `
           <div class="sheet">
-            <img src="${originUrl}/kop_surat_mts.png" alt="Kop Surat" style="width:100%; max-height:72px; object-fit:contain; display:block; margin:0 auto 6px;" />
             <div style="text-align:center; margin-bottom:10px;">
               <div style="font-size:12pt; font-weight:900; text-transform:uppercase;">DAFTAR PESERTA &amp; PRESENSI TES SPMB</div>
               <div style="font-size:9.5pt; font-weight:700;">${escHtml(tglLabel)} &bull; ${escHtml(activeLokasi)}</div>
@@ -1168,13 +1165,12 @@ export default function ModalPemetaanJadwalTes({
               <thead>
                 <tr>
                   <th style="width:4%;">No</th>
-                  <th style="width:16%;">Sesi &amp; Jam</th>
-                  <th style="width:14%;">No. Daftar</th>
-                  <th style="width:22%; text-align:left;">Nama Calon Siswa</th>
-                  <th style="width:11%;">Jalur</th>
-                  <th style="width:14%; text-align:left;">Asal Sekolah</th>
-                  <th style="width:11%; text-align:left;">Wilayah</th>
-                  <th style="width:8%;">Paraf</th>
+                  <th style="width:17%;">Sesi &amp; Jam</th>
+                  <th style="width:15%;">No. Daftar</th>
+                  <th style="width:26%; text-align:left;">Nama Calon Siswa</th>
+                  <th style="width:12%;">Jalur</th>
+                  <th style="width:17%; text-align:left;">Asal Sekolah</th>
+                  <th style="width:9%;">Paraf</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
