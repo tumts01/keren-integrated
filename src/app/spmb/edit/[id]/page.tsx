@@ -456,7 +456,7 @@ export default function SpmbEditPage() {
                 value="Islam" 
                 readOnly 
                 style={{ background: '#f8fafc', color: '#0f172a', fontWeight: 600, cursor: 'not-allowed' }}
-                title="Agama calon santri/siswa MTs Almaarif 01 adalah Islam" 
+                title="Agama calon murid/siswa MTs Almaarif 01 adalah Islam" 
               />
             </div>
               <div className={`${styles.formGroup} ${styles.formGroupFull}`}>

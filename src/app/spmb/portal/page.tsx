@@ -351,12 +351,12 @@ export default function SpmbPortalDashboard() {
         `Mengonfirmasi pembayaran daftar ulang via transfer Bank BCA:\n` +
         `*Tautan Bukti Transfer:* ${data.buktiDaftarUlang}\n\n`;
     } else {
-      detailBukti = `Saya ingin mengonfirmasi terkait pembayaran daftar ulang calon santri.\n\n`;
+      detailBukti = `Saya ingin mengonfirmasi terkait pembayaran daftar ulang calon murid.\n\n`;
     }
 
     const text = encodeURIComponent(
       `Assalamu'alaikum Ibu S. Nur Ainy (Bendahara SPMB MTs Almaarif 01 Singosari).\n\n` +
-      `Saya wali dari calon santri:\n` +
+      `Saya wali dari calon murid:\n` +
       `*Nama:* ${data.namaLengkap}\n` +
       `*No. Pendaftaran:* ${data.nomorPendaftaran}\n` +
       `*Jalur:* ${data.jalurPendaftaran || 'Reguler'}\n\n` +
@@ -400,7 +400,7 @@ export default function SpmbPortalDashboard() {
     const cleanPhone = phone.replace(/\D/g, '').replace(/^0/, '62');
     const topicText = customTopic || 'Ingin menanyakan perihal seleksi SPMB.';
     const text = encodeURIComponent(
-      `Assalamu'alaikum ${namaPanitia} (Panitia SPMB MTs Almaarif 01 Singosari).\n\nSaya wali dari calon santri:\nNama: ${data.namaLengkap}\nNo. Pendaftaran: ${data.nomorPendaftaran}\nJalur: ${data.jalurPendaftaran}\n\n${topicText}\n\nTerima kasih.`
+      `Assalamu'alaikum ${namaPanitia} (Panitia SPMB MTs Almaarif 01 Singosari).\n\nSaya wali dari calon murid:\nNama: ${data.namaLengkap}\nNo. Pendaftaran: ${data.nomorPendaftaran}\nJalur: ${data.jalurPendaftaran}\n\n${topicText}\n\nTerima kasih.`
     );
     return `https://wa.me/${cleanPhone}?text=${text}`;
   };
@@ -588,7 +588,7 @@ export default function SpmbPortalDashboard() {
                 Selamat! Anda Dinyatakan DITERIMA
               </h3>
               <p style={{ margin: '0', fontSize: '14px', opacity: 0.95, lineHeight: 1.5 }}>
-                Ananda <strong>{data.namaLengkap}</strong> resmi dinyatakan diterima sebagai calon santri baru MTs Almaarif 01 Singosari. Silakan melakukan proses daftar ulang sesuai petunjuk madrasah.
+                Ananda <strong>{data.namaLengkap}</strong> resmi dinyatakan diterima sebagai calon murid baru MTs Almaarif 01 Singosari. Silakan melakukan proses daftar ulang sesuai petunjuk madrasah.
               </p>
             </div>
           </div>
@@ -898,7 +898,7 @@ export default function SpmbPortalDashboard() {
                   Informasi &amp; Administrasi Daftar Ulang
                 </h3>
                 <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
-                  Pembayaran administrasi calon santri baru MTs Almaarif 01 Singosari
+                  Pembayaran administrasi calon murid baru MTs Almaarif 01 Singosari
                 </p>
               </div>
             </div>
@@ -1217,7 +1217,7 @@ export default function SpmbPortalDashboard() {
                     }}>
                       <div style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
                         <i className="fas fa-history" style={{ color: '#0284c7' }}></i>
-                        Riwayat Bukti Pembayaran Calon Santri:
+                        Riwayat Bukti Pembayaran Calon Murid:
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1522,7 +1522,7 @@ export default function SpmbPortalDashboard() {
               </div>
               <div style={{ flex: 1, paddingTop: '4px' }}>
                 <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
-                  4. Jadwal Wawancara Calon Santri
+                  4. Jadwal Wawancara Calon Murid
                 </h4>
                 <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
                   {data.jadwalTes ? (

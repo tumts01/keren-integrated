@@ -89,10 +89,10 @@ export default function ModalCetakStrukPos80({
   const getCopyLabel = (copyIndex: number, totalCopies: number) => {
     if (totalCopies === 1) return '';
     if (totalCopies === 2) {
-      return copyIndex === 0 ? '--- [ LEMBAR WALI SANTRI ] ---' : '--- [ LEMBAR ARSIP MADRASAH ] ---';
+      return copyIndex === 0 ? '--- [ LEMBAR WALI MURID ] ---' : '--- [ LEMBAR ARSIP MADRASAH ] ---';
     }
     if (totalCopies === 3) {
-      if (copyIndex === 0) return '--- [ LEMBAR WALI SANTRI ] ---';
+      if (copyIndex === 0) return '--- [ LEMBAR WALI MURID ] ---';
       if (copyIndex === 1) return '--- [ LEMBAR BENDAHARA / KASIR ] ---';
       return '--- [ LEMBAR ARSIP SPMB ] ---';
     }
@@ -111,7 +111,7 @@ export default function ModalCetakStrukPos80({
 
     <div class="receipt-header">
       <div class="bold" style="font-size: 13px;">MTs ALMAARIF 01 SINGOSARI</div>
-      <div style="font-size: 10px;">PANITIA PENERIMAAN SANTRI BARU (SPMB)</div>
+      <div style="font-size: 10px;">PANITIA PENERIMAAN MURID BARU (SPMB)</div>
       <div style="font-size: 9px;">Jl. Masjid No. 33 Pagentan Singosari Malang</div>
       <div style="font-size: 9px;">Telp/WA: +62 852-3666-0862</div>
     </div>
@@ -382,7 +382,7 @@ export default function ModalCetakStrukPos80({
     let plainText = `
 ========================================
        MTs ALMAARIF 01 SINGOSARI
- PANITIA PENERIMAAN SANTRI BARU (SPMB)
+ PANITIA PENERIMAAN MURID BARU (SPMB)
 Jl. Masjid No. 33 Pagentan Singosari Malang
 ========================================
 STRUK BUKTI DAFTAR ULANG (DPP)

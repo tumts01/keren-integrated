@@ -644,7 +644,7 @@ export default function ModalPemetaanJadwalTes({
             <li><strong>Jumlah Penguji:</strong> ${examiners.length} Penguji</li>
           </ul>
           <p style="margin: 10px 0 0; font-size: 0.82rem; color: #64748b;">
-            Jadwal baru akan langsung tampil di tabel Rekap Pendaftar dan di Portal SPMB masing-masing wali santri.
+            Jadwal baru akan langsung tampil di tabel Rekap Pendaftar dan di Portal SPMB masing-masing wali murid.
           </p>
         </div>
       `,
@@ -939,7 +939,7 @@ export default function ModalPemetaanJadwalTes({
       doc.text(infoLine, pageWidth / 2, currentY + 5.6, { align: 'center' });
       currentY += 11;
 
-      // 4. Ringkasan Pill per Sesi (mudah dipindai oleh wali santri)
+      // 4. Ringkasan Pill per Sesi (mudah dipindai oleh wali murid)
       const sessionPalettes: Array<{ bg: [number, number, number]; text: [number, number, number]; border: [number, number, number] }> = [
         { bg: [224, 242, 254], text: [3, 105, 161], border: [186, 230, 253] },   // Sky (Sesi 1)
         { bg: [220, 252, 231], text: [21, 128, 61], border: [187, 247, 208] },   // Emerald (Sesi 2)
@@ -976,7 +976,7 @@ export default function ModalPemetaanJadwalTes({
         currentY += 9;
       }
 
-      // 5. Catatan ramah untuk wali santri
+      // 5. Catatan ramah untuk wali murid
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(7.6);
       doc.setTextColor(71, 85, 105);

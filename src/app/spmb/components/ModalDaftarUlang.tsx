@@ -195,7 +195,7 @@ export default function ModalDaftarUlang({
   const handleSendWaNotification = () => {
     const rawPhone = student.nomorWaAyah || student.nomorWaIbu;
     if (!rawPhone) {
-      Swal.fire('Nomor Tidak Ditemukan', 'Calon santri ini tidak mencantumkan nomor WA ayah maupun ibu.', 'info');
+      Swal.fire('Nomor Tidak Ditemukan', 'Calon murid ini tidak mencantumkan nomor WA ayah maupun ibu.', 'info');
       return;
     }
 
@@ -210,7 +210,7 @@ export default function ModalDaftarUlang({
       `*Nama:* ${student.namaLengkap}\n` +
       `*No. Pendaftaran:* ${student.nomorPendaftaran}\n` +
       `*Jalur:* ${student.jalurPendaftaran}\n\n` +
-      `Kami informasikan bahwa pembayaran Daftar Ulang administrasi santri baru MTs Almaarif 01 Singosari:\n` +
+      `Kami informasikan bahwa pembayaran Daftar Ulang administrasi murid baru MTs Almaarif 01 Singosari:\n` +
       `*Status:* ${statusMsg}\n` +
       (catatan ? `*Catatan Panitia:* ${catatan}\n` : '') +
       `\nTerima kasih atas kepercayaan Bapak/Ibu kepada MTs Almaarif 01 Singosari.\n\n` +
@@ -275,7 +275,7 @@ export default function ModalDaftarUlang({
                 Validasi &amp; Kelola Daftar Ulang
               </h3>
               <p style={{ margin: 0, fontSize: '12px', opacity: 0.9 }}>
-                Kelola nominal pembayaran, potongan, dan status daftar ulang santri
+                Kelola nominal pembayaran, potongan, dan status daftar ulang murid
               </p>
             </div>
           </div>

@@ -231,7 +231,7 @@ export default function CetakSpmb() {
             }}>
               <strong style={{ color: '#0f172a' }}>Petunjuk &amp; Pengumpulan Berkas:</strong>
               <div style={{ marginTop: '3px' }}>
-                1. Calon santri wajib mengumpulkan berkas <strong>Fotokopi Rapor Kelas 5 (Semester 1 &amp; 2)</strong>.
+                1. Calon murid wajib mengumpulkan berkas <strong>Fotokopi Rapor Kelas 5 (Semester 1 &amp; 2)</strong>.
               </div>
               <div>
                 2. Berkas boleh diserahkan secara fisik ke Sekretariat Panitia di madrasah atau dikirim dalam bentuk file/foto via WhatsApp Panitia SPMB.

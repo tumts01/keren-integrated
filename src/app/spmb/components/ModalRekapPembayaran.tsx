@@ -545,7 +545,7 @@ export default function ModalRekapPembayaran({
             <div class="summary-value">Rp ${formatRupiah(summary.totalNominal)}</div>
           </div>
           <div class="summary-card">
-            <div class="summary-label">Total Transaksi Santri</div>
+            <div class="summary-label">Total Transaksi Murid</div>
             <div class="summary-value">${summary.countTransaksi} Data</div>
           </div>
           <div class="summary-card">
@@ -565,7 +565,7 @@ export default function ModalRekapPembayaran({
               <th class="text-center" style="width: 35px;">NO</th>
               <th class="text-center" style="width: 90px;">TGL BAYAR</th>
               <th style="width: 110px;">NO. DAFTAR</th>
-              <th>NAMA CALON SANTRI</th>
+              <th>NAMA CALON MURID</th>
               <th style="width: 80px;">JALUR</th>
               <th style="width: 150px;">ASAL SD / MI</th>
               <th class="text-center" style="width: 80px;">METODE</th>
@@ -742,7 +742,7 @@ export default function ModalRekapPembayaran({
       doc.text('TOTAL TRANSAKSI', c2x + 4, cardY + 5);
       doc.setTextColor(15, 23, 42);
       doc.setFontSize(10.5);
-      doc.text(`${summary.countTransaksi} Calon Santri`, c2x + 4, cardY + 11);
+      doc.text(`${summary.countTransaksi} Calon Murid`, c2x + 4, cardY + 11);
 
       // Card 3
       const c3x = c2x + cardW + 3;
@@ -788,7 +788,7 @@ export default function ModalRekapPembayaran({
       autoTable(doc, {
         startY: cardY + cardH + 5,
         margin: { left: margin, right: margin },
-        head: [['NO', 'TGL BAYAR', 'NO. REG', 'NAMA CALON SANTRI', 'JALUR', 'ASAL SD / MI', 'METODE', 'STATUS', 'NOMINAL MASUK']],
+        head: [['NO', 'TGL BAYAR', 'NO. REG', 'NAMA CALON MURID', 'JALUR', 'ASAL SD / MI', 'METODE', 'STATUS', 'NOMINAL MASUK']],
         body: tableRows.length > 0 ? tableRows : [['-', '-', '-', 'Tidak ada data transaksi pembayaran pada rentang tanggal ini', '-', '-', '-', '-', '-']],
         foot: footRows as any,
         theme: 'striped',
@@ -1251,7 +1251,7 @@ export default function ModalRekapPembayaran({
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: '13px', fontWeight: 800, color: '#065f46' }}>
-                  {summary.countTransaksi} Calon Santri Masuk
+                  {summary.countTransaksi} Calon Murid Masuk
                 </div>
                 <div style={{ fontSize: '11.5px', color: '#047857', marginTop: '2px' }}>
                   {summary.countLunas} Lunas • {summary.countCicilan} Cicilan

@@ -384,7 +384,7 @@ export default function PembayaranSpmbPage() {
     const footerRow = [
       'TOTAL',
       '',
-      `Total (${filteredData.length} Santri)`,
+      `Total (${filteredData.length} Murid)`,
       '',
       '',
       sebaranTotals.sumUangDpp,
@@ -681,7 +681,7 @@ export default function PembayaranSpmbPage() {
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
-              Total Calon Santri
+              Total Calon Murid
             </span>
             <div style={{
               width: '32px',
@@ -1045,7 +1045,7 @@ export default function PembayaranSpmbPage() {
           <div style={{ padding: '14px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#1e293b' }}>
-                Menampilkan {filteredData.length} Calon Santri ({paginatedData.length} per halaman)
+                Menampilkan {filteredData.length} Calon Murid ({paginatedData.length} per halaman)
               </div>
               <button
                 type="button"
@@ -1407,10 +1407,10 @@ export default function PembayaranSpmbPage() {
             <div>
               <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
                 <i className="fas fa-project-diagram" style={{ color: '#2563eb', marginRight: '6px' }}></i>
-                Matriks Ploting Sebaran Uang DPP Santri Baru
+                Matriks Ploting Sebaran Uang DPP Murid Baru
               </div>
               <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-                Menampilkan sebaran alokasi dana DPP (standar Rp 4.500.000 atau tagihan bersih santri) ke dalam pos-pos alokasi madrasah.
+                Menampilkan sebaran alokasi dana DPP (standar Rp 4.500.000 atau tagihan bersih murid) ke dalam pos-pos alokasi madrasah.
               </div>
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -1576,7 +1576,7 @@ export default function PembayaranSpmbPage() {
                 <tfoot>
                   <tr style={{ background: '#ecfdf5', borderTop: '2px solid #059669', borderBottom: '2px solid #059669' }}>
                     <td colSpan={4} style={{ padding: '14px', fontWeight: 900, color: '#065f46', fontSize: '0.92rem', textAlign: 'center' }}>
-                      TOTAL KESELURUHAN ({filteredData.length} Calon Santri)
+                      TOTAL KESELURUHAN ({filteredData.length} Calon Murid)
                     </td>
                     <td style={{ padding: '14px', textAlign: 'right', fontWeight: 900, color: '#047857', fontSize: '0.94rem' }}>
                       Rp {formatRupiah(sebaranTotals.sumUangDpp)}
