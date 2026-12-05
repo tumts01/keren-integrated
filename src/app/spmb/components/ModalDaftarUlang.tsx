@@ -337,7 +337,7 @@ export default function ModalDaftarUlang({
                 fontWeight: 700,
                 border: `1px solid ${student.statusKelulusan === 'diterima' ? '#86efac' : '#cbd5e1'}`
               }}>
-                Kelulusan: {student.statusKelulusan === 'diterima' ? 'Diterima' : student.statusKelulusan || 'Proses'}
+                Penerimaan: {student.statusKelulusan === 'diterima' ? 'Diterima' : student.statusKelulusan || 'Proses'}
               </span>
             </div>
           </div>

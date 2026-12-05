@@ -293,7 +293,7 @@ export default function RekapSpmb() {
       title: `Atur Jadwal untuk ${selectedIds.length} Siswa`,
       html: `
         <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 12px;">
-          Tentukan jadwal tes / observasi yang akan diterapkan serentak untuk <b>${selectedIds.length} siswa terpilih</b>:
+          Tentukan jadwal wawancara yang akan diterapkan serentak untuk <b>${selectedIds.length} siswa terpilih</b>:
         </div>
       `,
       input: 'text',
@@ -305,7 +305,7 @@ export default function RekapSpmb() {
       cancelButtonColor: '#94a3b8',
       inputValidator: (val) => {
         if (!val || !val.trim()) {
-          return 'Isian jadwal tes tidak boleh kosong!';
+          return 'Isian jadwal wawancara tidak boleh kosong!';
         }
       }
     });
@@ -323,7 +323,7 @@ export default function RekapSpmb() {
           Swal.fire({
             icon: 'success',
             title: 'Berhasil!',
-            text: `Jadwal tes berhasil diterapkan untuk ${resJson.updatedCount} siswa terpilih.`,
+            text: `Jadwal wawancara berhasil diterapkan untuk ${resJson.updatedCount} siswa terpilih.`,
             timer: 2000,
             showConfirmButton: false
           });
@@ -384,14 +384,14 @@ export default function RekapSpmb() {
     if (selectedIds.length === 0) return;
 
     const { value: formValues } = await Swal.fire({
-      title: `Eksekusi Kelulusan (${selectedIds.length} Siswa)`,
+      title: `Status Penerimaan (${selectedIds.length} Siswa)`,
       html: `
         <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 14px;">
-          Pilih status kelulusan yang akan diterapkan serentak untuk <b>${selectedIds.length} siswa terpilih</b>:
+          Pilih status penerimaan yang akan diterapkan serentak untuk <b>${selectedIds.length} siswa terpilih</b>:
         </div>
         <div style="text-align: left; margin-bottom: 12px;">
           <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            Pilih Status Kelulusan:
+            Pilih Status Penerimaan:
           </label>
           <select id="swal-status-selected" class="swal2-input" style="width: 100%; margin: 0; padding: 10px 12px; font-size: 13.5px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;">
             <option value="diterima">🟢 Diterima (Lulus)</option>
@@ -402,7 +402,7 @@ export default function RekapSpmb() {
         </div>
         <div style="text-align: left;">
           <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            Catatan Kelulusan (Opsional):
+            Catatan Penerimaan (Opsional):
           </label>
           <input id="swal-catatan-selected" class="swal2-input" placeholder="Contoh: Selamat ananda dinyatakan lulus seleksi utama" style="width: 100%; margin: 0; padding: 10px 12px; font-size: 13px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;" />
         </div>
@@ -421,7 +421,7 @@ export default function RekapSpmb() {
 
     if (formValues) {
       try {
-        Swal.fire({ title: 'Menerapkan Status Kelulusan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        Swal.fire({ title: 'Menerapkan Status Penerimaan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
         const res = await fetch('/api/spmb/kelulusan-massal', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -441,7 +441,7 @@ export default function RekapSpmb() {
           Swal.fire({
             icon: 'success',
             title: 'Berhasil!',
-            text: `Status kelulusan berhasil diperbarui menjadi "${statusLabel}" untuk ${resJson.updatedCount} siswa terpilih.`,
+            text: `Status penerimaan berhasil diperbarui menjadi "${statusLabel}" untuk ${resJson.updatedCount} siswa terpilih.`,
             timer: 2000,
             showConfirmButton: false
           });
@@ -449,7 +449,7 @@ export default function RekapSpmb() {
           setSelectedIds([]);
           fetchData();
         } else {
-          Swal.fire('Gagal', resJson.error || 'Gagal mengubah status kelulusan', 'error');
+          Swal.fire('Gagal', resJson.error || 'Gagal mengubah status penerimaan', 'error');
         }
       } catch (e: any) {
         Swal.fire('Error', 'Gagal menghubungi server', 'error');
@@ -701,10 +701,10 @@ export default function RekapSpmb() {
 
   const handleEditJadwalTes = async (id: string, nama: string, currentJadwal: string) => {
     const result = await Swal.fire({
-      title: 'Atur Jadwal Tes / Observasi',
+      title: 'Atur Jadwal Wawancara',
       html: `
         <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 8px;">
-          Tentukan jadwal tes/observasi untuk <b>${nama}</b>.<br/>
+          Tentukan jadwal wawancara untuk <b>${nama}</b>.<br/>
           Jadwal ini akan langsung ditampilkan di kartu status portal siswa.
         </div>
       `,
@@ -723,10 +723,10 @@ export default function RekapSpmb() {
 
     if (result.isConfirmed) {
       await handleUpdateStatus(id, 'jadwalTes', result.value || '');
-      Swal.fire({ icon: 'success', title: 'Tersimpan!', text: 'Jadwal tes berhasil disimpan.', timer: 1500, showConfirmButton: false });
+      Swal.fire({ icon: 'success', title: 'Tersimpan!', text: 'Jadwal wawancara berhasil disimpan.', timer: 1500, showConfirmButton: false });
     } else if (result.isDenied) {
       await handleUpdateStatus(id, 'jadwalTes', '');
-      Swal.fire({ icon: 'success', title: 'Dihapus!', text: 'Jadwal tes telah dikosongkan.', timer: 1500, showConfirmButton: false });
+      Swal.fire({ icon: 'success', title: 'Dihapus!', text: 'Jadwal wawancara telah dikosongkan.', timer: 1500, showConfirmButton: false });
     }
   };
 
@@ -749,10 +749,10 @@ export default function RekapSpmb() {
     });
 
     const { value: formValues } = await Swal.fire({
-      title: 'Eksekusi Kelulusan Massal',
+      title: 'Status Penerimaan Massal',
       html: `
         <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 14px;">
-          Tentukan status kelulusan pendaftar SPMB secara massal dan serentak:
+          Tentukan status penerimaan pendaftar SPMB secara massal dan serentak:
         </div>
 
         <div style="text-align: left; margin-bottom: 12px;">
@@ -766,7 +766,7 @@ export default function RekapSpmb() {
 
         <div style="text-align: left; margin-bottom: 12px;">
           <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            2. Ubah Status Kelulusan Menjadi:
+            2. Ubah Status Penerimaan Menjadi:
           </label>
           <select id="swal-target-status" class="swal2-input" style="width: 100%; margin: 0; padding: 9px 12px; font-size: 13px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;">
             <option value="diterima">🟢 Diterima (Lulus)</option>
@@ -788,7 +788,7 @@ export default function RekapSpmb() {
 
         <div style="text-align: left;">
           <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            3. Catatan Kelulusan (Opsional):
+            3. Catatan Penerimaan (Opsional):
           </label>
           <input id="swal-target-catatan" class="swal2-input" placeholder="Contoh: Selamat ananda dinyatakan lulus seleksi utama" style="width: 100%; margin: 0; padding: 9px 12px; font-size: 13px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;" />
         </div>
@@ -846,7 +846,7 @@ export default function RekapSpmb() {
           Swal.fire({
             icon: 'success',
             title: 'Berhasil Dieksekusi!',
-            text: `Status kelulusan berhasil diperbarui menjadi "${statusLabel}" untuk ${resJson.updatedCount} siswa.`
+            text: `Status penerimaan berhasil diperbarui menjadi "${statusLabel}" untuk ${resJson.updatedCount} siswa.`
           });
           setSelectedIds([]);
           fetchData();
@@ -1398,10 +1398,10 @@ export default function RekapSpmb() {
             </select>
           </div>
 
-          {/* Filter Jadwal Tes */}
+          {/* Filter Jadwal Wawancara */}
           <div>
             <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-              Jadwal Tes / Observasi
+              Jadwal Wawancara
             </label>
             <select
               value={filterJadwal}
@@ -1426,10 +1426,10 @@ export default function RekapSpmb() {
             </select>
           </div>
 
-          {/* Filter Kelulusan */}
+          {/* Filter Status Penerimaan */}
           <div>
             <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
-              Status Kelulusan
+              Status Penerimaan
             </label>
             <select
               value={filterKelulusan}
@@ -1448,7 +1448,7 @@ export default function RekapSpmb() {
                 boxSizing: 'border-box'
               }}
             >
-              <option value="semua">Semua Kelulusan</option>
+              <option value="semua">Semua Status Penerimaan</option>
               <option value="proses">Dalam Proses</option>
               <option value="diterima">Diterima</option>
               <option value="cadangan">Cadangan</option>
@@ -1555,7 +1555,7 @@ export default function RekapSpmb() {
                 {selectedIds.length} Siswa Terpilih
               </div>
               <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
-                Terapkan status kelulusan, jadwal tes, atau kosongkan jadwal secara serentak
+                Terapkan status penerimaan, jadwal wawancara, atau kosongkan jadwal secara serentak
               </div>
             </div>
             {selectedIds.length < filteredData.length && (
@@ -1598,7 +1598,7 @@ export default function RekapSpmb() {
                 boxShadow: '0 2px 6px rgba(16, 185, 129, 0.3)'
               }}
             >
-              <i className="fas fa-user-graduate"></i> Set Kelulusan ({selectedIds.length} Siswa)
+              <i className="fas fa-user-graduate"></i> Set Penerimaan ({selectedIds.length} Siswa)
             </button>
 
             <button
@@ -1776,8 +1776,8 @@ export default function RekapSpmb() {
                   <th>Jalur</th>
                   <th>Verifikasi KK</th>
                   <th>Verifikasi Rapor</th>
-                  <th>Jadwal Tes / Observasi</th>
-                  <th>Status Kelulusan</th>
+                  <th>Jadwal Wawancara</th>
+                  <th>Status Penerimaan</th>
                   <th>Asal Sekolah</th>
                   <th>No. WA Ayah</th>
                   <th>No. WA Ibu</th>
@@ -2039,7 +2039,7 @@ export default function RekapSpmb() {
                                 textAlign: 'left',
                                 maxWidth: '180px'
                               }}
-                              title="Klik untuk mengubah atau menghapus jadwal tes"
+                              title="Klik untuk mengubah atau menghapus jadwal wawancara"
                             >
                               <i className="fas fa-calendar-alt"></i>
                               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.jadwalTes}</span>
@@ -2062,7 +2062,7 @@ export default function RekapSpmb() {
                                 alignItems: 'center',
                                 gap: '4px'
                               }}
-                              title="Klik untuk menentukan jadwal tes"
+                              title="Klik untuk menentukan jadwal wawancara"
                             >
                               <i className="fas fa-plus-circle" style={{ color: '#0284c7' }}></i>
                               <span>Atur Jadwal</span>

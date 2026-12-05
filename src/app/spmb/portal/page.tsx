@@ -1522,13 +1522,13 @@ export default function SpmbPortalDashboard() {
               </div>
               <div style={{ flex: 1, paddingTop: '4px' }}>
                 <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
-                  4. Tes / Observasi Calon Santri
+                  4. Jadwal Wawancara Calon Santri
                 </h4>
                 <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
                   {data.jadwalTes ? (
                     <strong style={{ color: '#0284c7' }}>Jadwal Anda: {data.jadwalTes}</strong>
                   ) : (
-                    'Jadwal dan teknis pelaksanaan observasi akan diumumkan oleh panitia madrasah.'
+                    'Jadwal dan teknis pelaksanaan wawancara akan diumumkan oleh panitia madrasah.'
                   )}
                 </p>
               </div>
@@ -1553,7 +1553,7 @@ export default function SpmbPortalDashboard() {
               </div>
               <div style={{ flex: 1, paddingTop: '4px' }}>
                 <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
-                  5. Pengumuman Kelulusan
+                  5. Status Penerimaan
                 </h4>
                 <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
                   {statusKelulusan === 'diterima' && (
