@@ -1,8 +1,10 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import Swal from 'sweetalert2';
 
 export default function PWAInstallBanner() {
+  const pathname = usePathname() || '';
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -123,8 +125,17 @@ export default function PWAInstallBanner() {
     sessionStorage.setItem('keren_pwa_dismissed', 'true');
   };
 
-  // If running standalone or dismissed, don't show
-  if (isStandalone || isDismissed) {
+  // Sembunyikan banner install di halaman formulir pendaftaran/ujian publik agar tidak menutupi tombol Kirim
+  const isHiddenRoute =
+    pathname === '/spmb' ||
+    pathname.startsWith('/spmb/edit') ||
+    pathname.startsWith('/spmb/cetak') ||
+    pathname === '/olimpiade-seni' ||
+    pathname === '/survey-madrasah' ||
+    pathname.startsWith('/cbt');
+
+  // If running standalone, dismissed, or on public form/exam routes, don't show
+  if (isStandalone || isDismissed || isHiddenRoute) {
     return null;
   }
 
@@ -206,7 +217,7 @@ export default function PWAInstallBanner() {
         style={{
           background: 'none',
           border: 'none',
-          color: '#64748b',
+          color: '#cbd5e1',
           fontSize: '16px',
           cursor: 'pointer',
           padding: '4px',
