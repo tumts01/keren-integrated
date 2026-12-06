@@ -3,7 +3,6 @@ import { useState, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import Swal from 'sweetalert2';
-import * as XLSX from 'xlsx';
 import styles from './Rekap.module.css';
 import ModalAturJalur from '../components/ModalAturJalur';
 import ModalPengumumanSpmb from '../components/ModalPengumumanSpmb';
@@ -11,6 +10,7 @@ import ModalDaftarUlang from '../components/ModalDaftarUlang';
 import ModalMasterSekolah from '../components/ModalMasterSekolah';
 import ModalPemetaanJadwalTes from '../components/ModalPemetaanJadwalTes';
 import ModalPenerimaanMassal, { TargetSourceMode } from '../components/ModalPenerimaanMassal';
+import ModalExportExcelSpmb, { exportSpmbRowsToExcel } from '../components/ModalExportExcelSpmb';
 import MonitoringSpmb, { getApplicantLocation, CANONICAL_NPSN_MAP, inferNpsnFromName } from '../components/MonitoringSpmb';
 import LoadingScreen from '@/components/LoadingScreen';
 
@@ -34,6 +34,7 @@ export default function RekapSpmb() {
   const [showPemetaanJadwalModal, setShowPemetaanJadwalModal] = useState(false);
   const [showPenerimaanMassalModal, setShowPenerimaanMassalModal] = useState(false);
   const [penerimaanMassalSource, setPenerimaanMassalSource] = useState<TargetSourceMode>('filter');
+  const [showExportExcelModal, setShowExportExcelModal] = useState(false);
   const [selectedForDaftarUlang, setSelectedForDaftarUlang] = useState<any | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -711,215 +712,10 @@ export default function RekapSpmb() {
     setShowPenerimaanMassalModal(true);
   };
 
-  const handleExportExcel = (source: 'filtered' | 'selected' = 'filtered') => {
+  const handleExportSelectedExcel = () => {
     const selectedSet = new Set(selectedIds.map(String));
-    const exportList =
-      source === 'selected'
-        ? data.filter(item => selectedSet.has(String(item.rowNumber)))
-        : filteredData;
-
-    if (exportList.length === 0) {
-      Swal.fire({
-        icon: 'info',
-        title: 'Tidak Ada Data',
-        text: 'Tidak ada data pendaftar yang dapat diekspor ke Excel.',
-        confirmButtonColor: '#059669'
-      });
-      return;
-    }
-
-    const formatVerif = (v: string) => {
-      const s = (v || 'menunggu').toLowerCase();
-      if (s === 'valid') return 'Valid';
-      if (s === 'perbaikan') return 'Perlu Perbaikan';
-      return 'Menunggu';
-    };
-
-    const formatStatusPenerimaan = (v: string) => {
-      const s = (v || 'proses').toLowerCase();
-      if (s === 'diterima') return 'Diterima';
-      if (s === 'cadangan') return 'Cadangan';
-      if (s === 'tidak_diterima') return 'Tidak Diterima';
-      return 'Dalam Proses';
-    };
-
-    const formatStatusDU = (v: string) => {
-      const s = (v || 'belum_bayar').toLowerCase();
-      if (s === 'lunas') return 'Lunas';
-      if (s === 'cicilan' || s === 'sebagian') return 'Cicilan / Sebagian';
-      if (s === 'menunggu_verifikasi') return 'Menunggu Verifikasi';
-      return 'Belum Bayar';
-    };
-
-    const rows = exportList.map((item, idx) => {
-      const lokasi = getApplicantLocation(item.alamatLengkap || '', item.alamatSekolahAsal || '');
-      const detailJadwal = item.detailJadwalTes || null;
-      const pengujiRuang = detailJadwal
-        ? [detailJadwal.penguji, detailJadwal.ruang].filter(Boolean).join(' - ')
-        : '';
-
-      return {
-        'No': idx + 1,
-        'Waktu Daftar': item.timestamp || '-',
-        'No. Pendaftaran': item.nomorPendaftaran || '-',
-        'Nama Lengkap': item.namaLengkap || '-',
-        'NISN': item.nisn ? String(item.nisn) : '-',
-        'Jenis Kelamin': item.jenisKelamin || '-',
-        'Tempat, Tanggal Lahir': item.tempatTanggalLahir || '-',
-        'Agama': item.agama || '-',
-        'Jalur Pendaftaran': item.jalurPendaftaran || '-',
-        'Asal Sekolah': item.asalSekolah || '-',
-        'NPSN Asal Sekolah': item.npsnSekolahAsal ? String(item.npsnSekolahAsal) : '-',
-        'Alamat Sekolah Asal': item.alamatSekolahAsal || '-',
-        'Alamat Lengkap': item.alamatLengkap || '-',
-        'Wilayah': lokasi || '-',
-        'Nama Ayah': item.namaAyah || '-',
-        'Pendidikan Ayah': item.pendidikanAyah || '-',
-        'Pekerjaan Ayah': item.pekerjaanAyah || '-',
-        'No. WA Ayah': item.nomorWaAyah ? String(item.nomorWaAyah) : '-',
-        'Nama Ibu': item.namaIbu || '-',
-        'Pendidikan Ibu': item.pendidikanIbu || '-',
-        'Pekerjaan Ibu': item.pekerjaanIbu || '-',
-        'No. WA Ibu': item.nomorWaIbu ? String(item.nomorWaIbu) : '-',
-        'Prestasi': item.prestasi || '-',
-        'Verifikasi KK': formatVerif(item.statusVerifikasi),
-        'Catatan KK': item.catatanVerifikasi || '-',
-        'Verifikasi Rapor': formatVerif(item.statusVerifikasiRapor),
-        'Catatan Rapor': item.catatanVerifikasiRapor || '-',
-        'Jadwal Wawancara': item.jadwalTes || 'Belum Dijadwalkan',
-        'Sesi Wawancara': detailJadwal?.sesi || '-',
-        'Penguji / Ruang': pengujiRuang || '-',
-        'Status Penerimaan': formatStatusPenerimaan(item.statusKelulusan),
-        'Catatan Penerimaan': item.catatanKelulusan || '-',
-        'Status Daftar Ulang': formatStatusDU(item.statusDaftarUlang),
-        'Nominal Daftar Ulang (Rp)': Number(item.nominalDibayarDaftarUlang || 0),
-      };
-    });
-
-    // Sheet 1: Data Pendaftar Lengkap
-    const wsData = XLSX.utils.json_to_sheet(rows);
-    wsData['!cols'] = [
-      { wch: 5 },  // No
-      { wch: 20 }, // Waktu Daftar
-      { wch: 20 }, // No. Pendaftaran
-      { wch: 28 }, // Nama Lengkap
-      { wch: 15 }, // NISN
-      { wch: 14 }, // Jenis Kelamin
-      { wch: 26 }, // TTL
-      { wch: 10 }, // Agama
-      { wch: 18 }, // Jalur
-      { wch: 28 }, // Asal Sekolah
-      { wch: 14 }, // NPSN
-      { wch: 28 }, // Alamat Sekolah
-      { wch: 36 }, // Alamat Lengkap
-      { wch: 22 }, // Wilayah
-      { wch: 24 }, // Nama Ayah
-      { wch: 16 }, // Pendidikan Ayah
-      { wch: 20 }, // Pekerjaan Ayah
-      { wch: 16 }, // WA Ayah
-      { wch: 24 }, // Nama Ibu
-      { wch: 16 }, // Pendidikan Ibu
-      { wch: 20 }, // Pekerjaan Ibu
-      { wch: 16 }, // WA Ibu
-      { wch: 24 }, // Prestasi
-      { wch: 15 }, // Verifikasi KK
-      { wch: 26 }, // Catatan KK
-      { wch: 16 }, // Verifikasi Rapor
-      { wch: 26 }, // Catatan Rapor
-      { wch: 34 }, // Jadwal Wawancara
-      { wch: 14 }, // Sesi
-      { wch: 24 }, // Penguji / Ruang
-      { wch: 16 }, // Status Penerimaan
-      { wch: 36 }, // Catatan Penerimaan
-      { wch: 18 }, // Status DU
-      { wch: 20 }, // Nominal DU
-    ];
-
-    // Sheet 2: Ringkasan per Jalur
-    const jalurMap = new Map<string, {
-      total: number;
-      diterima: number;
-      cadangan: number;
-      tidakDiterima: number;
-      proses: number;
-      kkValid: number;
-      raporValid: number;
-      sudahJadwal: number;
-    }>();
-
-    for (const item of exportList) {
-      const jalur = item.jalurPendaftaran || 'Reguler';
-      if (!jalurMap.has(jalur)) {
-        jalurMap.set(jalur, {
-          total: 0,
-          diterima: 0,
-          cadangan: 0,
-          tidakDiterima: 0,
-          proses: 0,
-          kkValid: 0,
-          raporValid: 0,
-          sudahJadwal: 0,
-        });
-      }
-      const stat = jalurMap.get(jalur)!;
-      stat.total++;
-      const st = (item.statusKelulusan || 'proses').toLowerCase();
-      if (st === 'diterima') stat.diterima++;
-      else if (st === 'cadangan') stat.cadangan++;
-      else if (st === 'tidak_diterima') stat.tidakDiterima++;
-      else stat.proses++;
-
-      if ((item.statusVerifikasi || '').toLowerCase() === 'valid') stat.kkValid++;
-      if ((item.statusVerifikasiRapor || '').toLowerCase() === 'valid') stat.raporValid++;
-      if (item.jadwalTes && String(item.jadwalTes).trim()) stat.sudahJadwal++;
-    }
-
-    const summaryRows: any[] = Array.from(jalurMap.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([jalur, s]) => ({
-        'Jalur Pendaftaran': jalur,
-        'Total Pendaftar': s.total,
-        'Diterima': s.diterima,
-        'Cadangan': s.cadangan,
-        'Tidak Diterima': s.tidakDiterima,
-        'Dalam Proses': s.proses,
-        'KK Valid': s.kkValid,
-        'Rapor Valid': s.raporValid,
-        'Sudah Dijadwalkan': s.sudahJadwal,
-      }));
-
-    summaryRows.push({
-      'Jalur Pendaftaran': 'TOTAL',
-      'Total Pendaftar': exportList.length,
-      'Diterima': summaryRows.reduce((a, b) => a + b['Diterima'], 0),
-      'Cadangan': summaryRows.reduce((a, b) => a + b['Cadangan'], 0),
-      'Tidak Diterima': summaryRows.reduce((a, b) => a + b['Tidak Diterima'], 0),
-      'Dalam Proses': summaryRows.reduce((a, b) => a + b['Dalam Proses'], 0),
-      'KK Valid': summaryRows.reduce((a, b) => a + b['KK Valid'], 0),
-      'Rapor Valid': summaryRows.reduce((a, b) => a + b['Rapor Valid'], 0),
-      'Sudah Dijadwalkan': summaryRows.reduce((a, b) => a + b['Sudah Dijadwalkan'], 0),
-    });
-
-    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
-    wsSummary['!cols'] = [
-      { wch: 24 },
-      { wch: 16 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 16 },
-      { wch: 14 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 18 },
-    ];
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, wsData, 'Data Pendaftar SPMB');
-    XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan Rekap');
-
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    const suffix = source === 'selected' ? '_Terpilih' : isFiltered ? '_Terfilter' : '';
-    XLSX.writeFile(wb, `Rekap_Pendaftar_SPMB_${dateStamp}${suffix}.xlsx`);
+    const exportList = data.filter(item => selectedSet.has(String(item.rowNumber)));
+    exportSpmbRowsToExcel(exportList, { filenameSuffix: 'Terpilih' });
   };
 
   useEffect(() => {
@@ -1347,28 +1143,26 @@ export default function RekapSpmb() {
           {/* Tombol Export Excel */}
           <button
             type="button"
-            onClick={() => handleExportExcel('filtered')}
-            disabled={filteredData.length === 0}
+            onClick={() => setShowExportExcelModal(true)}
+            disabled={data.length === 0}
             style={{
-              background: filteredData.length === 0 ? '#cbd5e1' : 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
+              background: data.length === 0 ? '#cbd5e1' : 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
               border: 'none',
               color: 'white',
               padding: '9px 15px',
               borderRadius: '8px',
               fontSize: '12.5px',
               fontWeight: 700,
-              cursor: filteredData.length === 0 ? 'not-allowed' : 'pointer',
+              cursor: data.length === 0 ? 'not-allowed' : 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '7px',
-              boxShadow: filteredData.length === 0 ? 'none' : '0 2px 6px rgba(21, 128, 61, 0.25)'
+              boxShadow: data.length === 0 ? 'none' : '0 2px 6px rgba(21, 128, 61, 0.25)'
             }}
-            title={isFiltered
-              ? `Unduh ${filteredData.length} data pendaftar sesuai filter aktif ke file Excel (.xlsx)`
-              : `Unduh seluruh ${filteredData.length} data pendaftar ke file Excel (.xlsx)`}
+            title="Pilih satu atau beberapa jalur untuk diunduh ke file Excel (.xlsx)"
           >
             <i className="fas fa-file-excel"></i>
-            <span>{isFiltered ? `Export Excel (${filteredData.length} Terfilter)` : 'Export Excel'}</span>
+            <span>Export Excel</span>
           </button>
 
           {/* Tombol Reset Filter */}
@@ -1734,7 +1528,7 @@ export default function RekapSpmb() {
 
             <button
               type="button"
-              onClick={() => handleExportExcel('selected')}
+              onClick={handleExportSelectedExcel}
               style={{
                 background: '#15803d',
                 color: 'white',
@@ -2628,6 +2422,16 @@ export default function RekapSpmb() {
           setSelectedIds([]);
           fetchData();
         }}
+      />
+
+      {/* Modal Export Excel Multi-Jalur */}
+      <ModalExportExcelSpmb
+        isOpen={showExportExcelModal}
+        onClose={() => setShowExportExcelModal(false)}
+        applicants={data}
+        filteredApplicants={filteredData}
+        selectedIds={selectedIds}
+        isTableFiltered={isFiltered}
       />
 
       {/* Modal Validasi & Kelola Daftar Ulang */}
