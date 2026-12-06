@@ -90,7 +90,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(body.catatanVerifikasi !== undefined ? { catatan_verifikasi: body.catatanVerifikasi } : {}),
       ...(body.statusVerifikasiRapor !== undefined ? { status_verifikasi_rapor: body.statusVerifikasiRapor } : {}),
       ...(body.catatanVerifikasiRapor !== undefined ? { catatan_verifikasi_rapor: body.catatanVerifikasiRapor } : {}),
-      ...(body.statusKelulusan !== undefined ? { status_kelulusan: body.statusKelulusan } : {}),
+      ...(body.statusKelulusan !== undefined ? {
+        status_kelulusan: body.statusKelulusan,
+        tgl_keputusan_penerimaan: body.statusKelulusan === 'proses' ? '' : new Date().toISOString()
+      } : {}),
+      ...(body.catatanKelulusan !== undefined ? { catatan_kelulusan: body.catatanKelulusan } : {}),
       ...(body.jadwalTes !== undefined ? { jadwal_tes: body.jadwalTes } : {}),
       ...(body.biayaDaftarUlang !== undefined ? { biaya_daftar_ulang: Number(body.biayaDaftarUlang) } : {}),
       ...(body.potonganDaftarUlang !== undefined ? { potongan_daftar_ulang: Number(body.potonganDaftarUlang) } : {}),

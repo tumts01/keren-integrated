@@ -9,6 +9,7 @@ import ModalPengumumanSpmb from '../components/ModalPengumumanSpmb';
 import ModalDaftarUlang from '../components/ModalDaftarUlang';
 import ModalMasterSekolah from '../components/ModalMasterSekolah';
 import ModalPemetaanJadwalTes from '../components/ModalPemetaanJadwalTes';
+import ModalPenerimaanMassal, { TargetSourceMode } from '../components/ModalPenerimaanMassal';
 import MonitoringSpmb, { getApplicantLocation, CANONICAL_NPSN_MAP, inferNpsnFromName } from '../components/MonitoringSpmb';
 import LoadingScreen from '@/components/LoadingScreen';
 
@@ -30,6 +31,8 @@ export default function RekapSpmb() {
   const [showDaftarUlangModal, setShowDaftarUlangModal] = useState(false);
   const [showMasterSekolahModal, setShowMasterSekolahModal] = useState(false);
   const [showPemetaanJadwalModal, setShowPemetaanJadwalModal] = useState(false);
+  const [showPenerimaanMassalModal, setShowPenerimaanMassalModal] = useState(false);
+  const [penerimaanMassalSource, setPenerimaanMassalSource] = useState<TargetSourceMode>('filter');
   const [selectedForDaftarUlang, setSelectedForDaftarUlang] = useState<any | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -380,78 +383,46 @@ export default function RekapSpmb() {
     }
   };
 
-  const handleSetKelulusanSelected = async () => {
+  const handleSetKelulusanSelected = () => {
     if (selectedIds.length === 0) return;
+    setPenerimaanMassalSource('selected');
+    setShowPenerimaanMassalModal(true);
+  };
 
-    const { value: formValues } = await Swal.fire({
-      title: `Status Penerimaan (${selectedIds.length} Siswa)`,
+  const handleEditCatatanPenerimaan = async (id: string, nama: string, existingCatatan: string) => {
+    const { value: text, isConfirmed } = await Swal.fire({
+      title: 'Catatan Status Penerimaan',
       html: `
-        <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 14px;">
-          Pilih status penerimaan yang akan diterapkan serentak untuk <b>${selectedIds.length} siswa terpilih</b>:
-        </div>
-        <div style="text-align: left; margin-bottom: 12px;">
-          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            Pilih Status Penerimaan:
-          </label>
-          <select id="swal-status-selected" class="swal2-input" style="width: 100%; margin: 0; padding: 10px 12px; font-size: 13.5px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;">
-            <option value="diterima">🟢 Diterima (Lulus)</option>
-            <option value="cadangan">🟡 Cadangan</option>
-            <option value="tidak_diterima">🔴 Tidak Diterima</option>
-            <option value="proses">⚪ Reset ke Dalam Proses</option>
-          </select>
-        </div>
-        <div style="text-align: left;">
-          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            Catatan Penerimaan (Opsional):
-          </label>
-          <input id="swal-catatan-selected" class="swal2-input" placeholder="Contoh: Selamat ananda dinyatakan lulus seleksi utama" style="width: 100%; margin: 0; padding: 10px 12px; font-size: 13px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;" />
+        <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 8px;">
+          Catatan ini akan ditampilkan pada <b>Portal Murid</b> untuk <b>${nama}</b> (kosongkan untuk menghapus catatan):
         </div>
       `,
+      input: 'textarea',
+      inputValue: existingCatatan || '',
+      inputPlaceholder: 'Contoh: Selamat, ananda diterima. Silakan menyelesaikan daftar ulang sesuai jadwal madrasah.',
       showCancelButton: true,
-      confirmButtonText: 'Terapkan Status',
-      cancelButtonText: 'Batal',
       confirmButtonColor: '#059669',
       cancelButtonColor: '#94a3b8',
-      preConfirm: () => {
-        const statusKelulusan = (document.getElementById('swal-status-selected') as HTMLSelectElement)?.value;
-        const catatan = (document.getElementById('swal-catatan-selected') as HTMLInputElement)?.value;
-        return { statusKelulusan, catatan: (catatan || '').trim() };
-      }
+      confirmButtonText: 'Simpan Catatan',
+      cancelButtonText: 'Batal'
     });
 
-    if (formValues) {
+    if (isConfirmed) {
+      const catatan = (text || '').trim();
       try {
-        Swal.fire({ title: 'Menerapkan Status Penerimaan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-        const res = await fetch('/api/spmb/kelulusan-massal', {
-          method: 'POST',
+        const res = await fetch(`/api/spmb/${id}`, {
+          method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ids: selectedIds,
-            statusKelulusan: formValues.statusKelulusan,
-            catatan: formValues.catatan
-          })
+          body: JSON.stringify({ catatanKelulusan: catatan })
         });
         const resJson = await res.json();
         if (resJson.success) {
-          const statusLabel = 
-            formValues.statusKelulusan === 'diterima' ? 'Diterima' :
-            formValues.statusKelulusan === 'cadangan' ? 'Cadangan' :
-            formValues.statusKelulusan === 'tidak_diterima' ? 'Tidak Diterima' : 'Dalam Proses';
-
-          Swal.fire({
-            icon: 'success',
-            title: 'Berhasil!',
-            text: `Status penerimaan berhasil diperbarui menjadi "${statusLabel}" untuk ${resJson.updatedCount} siswa terpilih.`,
-            timer: 2000,
-            showConfirmButton: false
-          });
-          setData(prev => prev.map(item => selectedIds.includes(item.rowNumber) ? { ...item, statusKelulusan: formValues.statusKelulusan } : item));
-          setSelectedIds([]);
-          fetchData();
+          setData(prev => prev.map(item => item.rowNumber === id ? { ...item, catatanKelulusan: catatan } : item));
+          Swal.fire({ icon: 'success', title: 'Tersimpan', text: 'Catatan penerimaan diperbarui.', timer: 1400, showConfirmButton: false });
         } else {
-          Swal.fire('Gagal', resJson.error || 'Gagal mengubah status penerimaan', 'error');
+          Swal.fire('Gagal', resJson.error || 'Gagal menyimpan catatan', 'error');
         }
-      } catch (e: any) {
+      } catch {
         Swal.fire('Error', 'Gagal menghubungi server', 'error');
       }
     }
@@ -734,129 +705,9 @@ export default function RekapSpmb() {
     setShowPemetaanJadwalModal(true);
   };
 
-  const handleKelulusanMassal = async () => {
-    const jalurs = Array.from(new Set(data.map(d => d.jalurPendaftaran).filter(Boolean)));
-    const jalurOptions = ['Semua Jalur', ...jalurs];
-
-    let targetOptionsHtml = '';
-    if (selectedIds.length > 0) {
-      targetOptionsHtml += `<option value="selected">📌 ${selectedIds.length} Siswa yang Tercentang</option>`;
-    }
-    targetOptionsHtml += `<option value="filtered">🔍 Semua Siswa Terfilter Saat Ini (${filteredData.length} Siswa)</option>`;
-    jalurOptions.forEach(j => {
-      const count = j === 'Semua Jalur' ? data.length : data.filter(d => (d.jalurPendaftaran || '').toLowerCase() === j.toLowerCase()).length;
-      targetOptionsHtml += `<option value="jalur_${j}">🏷️ Jalur: ${j} (${count} Siswa)</option>`;
-    });
-
-    const { value: formValues } = await Swal.fire({
-      title: 'Status Penerimaan Massal',
-      html: `
-        <div style="text-align: left; font-size: 13px; color: #475569; margin-bottom: 14px;">
-          Tentukan status penerimaan pendaftar SPMB secara massal dan serentak:
-        </div>
-
-        <div style="text-align: left; margin-bottom: 12px;">
-          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            1. Target Siswa:
-          </label>
-          <select id="swal-target-mode" class="swal2-input" style="width: 100%; margin: 0; padding: 9px 12px; font-size: 13px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;">
-            ${targetOptionsHtml}
-          </select>
-        </div>
-
-        <div style="text-align: left; margin-bottom: 12px;">
-          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            2. Ubah Status Penerimaan Menjadi:
-          </label>
-          <select id="swal-target-status" class="swal2-input" style="width: 100%; margin: 0; padding: 9px 12px; font-size: 13px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;">
-            <option value="diterima">🟢 Diterima (Lulus)</option>
-            <option value="cadangan">🟡 Cadangan</option>
-            <option value="tidak_diterima">🔴 Tidak Diterima</option>
-            <option value="proses">⚪ Reset ke Dalam Proses</option>
-          </select>
-        </div>
-
-        <div style="text-align: left; margin-bottom: 12px;">
-          <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #334155; cursor: pointer;">
-            <input type="checkbox" id="swal-only-proses" checked style="width: 16px; height: 16px; accent-color: #059669; cursor: pointer;" />
-            <span>Hanya ubah siswa yang statusnya masih <b>Dalam Proses</b></span>
-          </label>
-          <div style="font-size: 11px; color: #64748b; margin-left: 24px; margin-top: 2px;">
-            (Mencegah siswa yang sudah Diterima / Ditolak sebelumnya tertimpa secara tidak sengaja)
-          </div>
-        </div>
-
-        <div style="text-align: left;">
-          <label style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #1e293b;">
-            3. Catatan Penerimaan (Opsional):
-          </label>
-          <input id="swal-target-catatan" class="swal2-input" placeholder="Contoh: Selamat ananda dinyatakan lulus seleksi utama" style="width: 100%; margin: 0; padding: 9px 12px; font-size: 13px; border-radius: 8px; box-sizing: border-box; border: 1.5px solid #cbd5e1;" />
-        </div>
-      `,
-      showCancelButton: true,
-      confirmButtonText: 'Eksekusi Sekarang',
-      cancelButtonText: 'Batal',
-      confirmButtonColor: '#059669',
-      cancelButtonColor: '#94a3b8',
-      preConfirm: () => {
-        const targetMode = (document.getElementById('swal-target-mode') as HTMLSelectElement)?.value;
-        const statusKelulusan = (document.getElementById('swal-target-status') as HTMLSelectElement)?.value;
-        const onlyProses = (document.getElementById('swal-only-proses') as HTMLInputElement)?.checked;
-        const catatan = (document.getElementById('swal-target-catatan') as HTMLInputElement)?.value;
-        return { targetMode, statusKelulusan, onlyProses, catatan: (catatan || '').trim() };
-      }
-    });
-
-    if (formValues) {
-      let payload: any = {
-        statusKelulusan: formValues.statusKelulusan,
-        onlyProses: formValues.onlyProses,
-        catatan: formValues.catatan
-      };
-
-      if (formValues.targetMode === 'selected') {
-        payload.ids = selectedIds;
-      } else if (formValues.targetMode === 'filtered') {
-        payload.ids = filteredData.map(d => d.rowNumber);
-      } else if (formValues.targetMode.startsWith('jalur_')) {
-        const jName = formValues.targetMode.replace('jalur_', '');
-        payload.targetJalur = jName;
-      }
-
-      try {
-        Swal.fire({
-          title: 'Mengeksekusi Kelulusan...',
-          allowOutsideClick: false,
-          didOpen: () => Swal.showLoading()
-        });
-
-        const res = await fetch('/api/spmb/kelulusan-massal', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-
-        const resJson = await res.json();
-        if (resJson.success) {
-          const statusLabel = 
-            formValues.statusKelulusan === 'diterima' ? 'Diterima' :
-            formValues.statusKelulusan === 'cadangan' ? 'Cadangan' :
-            formValues.statusKelulusan === 'tidak_diterima' ? 'Tidak Diterima' : 'Dalam Proses';
-
-          Swal.fire({
-            icon: 'success',
-            title: 'Berhasil Dieksekusi!',
-            text: `Status penerimaan berhasil diperbarui menjadi "${statusLabel}" untuk ${resJson.updatedCount} siswa.`
-          });
-          setSelectedIds([]);
-          fetchData();
-        } else {
-          Swal.fire('Gagal', resJson.error || 'Gagal mengeksekusi kelulusan', 'error');
-        }
-      } catch (err: any) {
-        Swal.fire('Error', 'Gagal menghubungi server', 'error');
-      }
-    }
+  const handleKelulusanMassal = () => {
+    setPenerimaanMassalSource(selectedIds.length > 0 ? 'selected' : 'filter');
+    setShowPenerimaanMassalModal(true);
   };
 
   useEffect(() => {
@@ -978,7 +829,7 @@ export default function RekapSpmb() {
                 boxShadow: '0 2px 4px rgba(5, 150, 105, 0.25)'
               }}
             >
-              <i className="fas fa-user-graduate"></i> Kelulusan Massal
+              <i className="fas fa-user-graduate"></i> Status Penerimaan Massal
             </button>
 
             <button
@@ -999,7 +850,7 @@ export default function RekapSpmb() {
                 boxShadow: '0 2px 4px rgba(8, 145, 178, 0.2)'
               }}
             >
-              <i className="fas fa-calendar-alt"></i> Jadwal Tes Massal
+              <i className="fas fa-calendar-alt"></i> Jadwal Wawancara Massal
             </button>
 
             <button
@@ -2075,40 +1926,106 @@ export default function RekapSpmb() {
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td style={{ minWidth: '165px' }}>
                       {isAdmin ? (
-                        <select
-                          value={item.statusKelulusan || 'proses'}
-                          onChange={(e) => handleUpdateStatus(item.rowNumber, 'statusKelulusan', e.target.value)}
-                          style={{
-                            padding: '5px 8px',
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                            <select
+                              value={item.statusKelulusan || 'proses'}
+                              onChange={(e) => handleUpdateStatus(item.rowNumber, 'statusKelulusan', e.target.value)}
+                              style={{
+                                padding: '5px 8px',
+                                borderRadius: '6px',
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                border: '1.5px solid',
+                                borderColor:
+                                  item.statusKelulusan === 'diterima' ? '#86efac' :
+                                  item.statusKelulusan === 'cadangan' ? '#fcd34d' :
+                                  item.statusKelulusan === 'tidak_diterima' ? '#fca5a5' : '#cbd5e1',
+                                background:
+                                  item.statusKelulusan === 'diterima' ? '#f0fdf4' :
+                                  item.statusKelulusan === 'cadangan' ? '#fffbeb' :
+                                  item.statusKelulusan === 'tidak_diterima' ? '#fef2f2' : '#f8fafc',
+                                color:
+                                  item.statusKelulusan === 'diterima' ? '#15803d' :
+                                  item.statusKelulusan === 'cadangan' ? '#b45309' :
+                                  item.statusKelulusan === 'tidak_diterima' ? '#b91c1c' : '#475569',
+                                cursor: 'pointer',
+                                outline: 'none'
+                              }}
+                            >
+                              <option value="proses">Dalam Proses</option>
+                              <option value="diterima">Diterima</option>
+                              <option value="cadangan">Cadangan</option>
+                              <option value="tidak_diterima">Tidak Diterima</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleEditCatatanPenerimaan(item.rowNumber, item.namaLengkap, item.catatanKelulusan || '')}
+                              style={{
+                                padding: '4px 7px',
+                                background: item.catatanKelulusan ? '#ecfdf5' : '#f1f5f9',
+                                border: `1px solid ${item.catatanKelulusan ? '#6ee7b7' : '#cbd5e1'}`,
+                                borderRadius: '6px',
+                                fontSize: '11px',
+                                color: item.catatanKelulusan ? '#047857' : '#475569',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px'
+                              }}
+                              title={item.catatanKelulusan ? `Catatan: ${item.catatanKelulusan}` : 'Tambah catatan penerimaan'}
+                            >
+                              <i className="fas fa-comment-dots" style={{ fontSize: '10px' }}></i>
+                            </button>
+                          </div>
+                          {item.catatanKelulusan && (
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: '#475569',
+                                background: '#f8fafc',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '5px',
+                                padding: '4px 7px',
+                                maxWidth: '190px',
+                                lineHeight: 1.35,
+                                wordBreak: 'break-word'
+                              }}
+                              title={item.catatanKelulusan}
+                            >
+                              {item.catatanKelulusan.length > 60 ? `${item.catatanKelulusan.slice(0, 60)}...` : item.catatanKelulusan}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <span style={{
+                            display: 'inline-block',
+                            width: 'fit-content',
+                            padding: '4px 8px',
                             borderRadius: '6px',
                             fontSize: '0.78rem',
                             fontWeight: 700,
-                            border: '1px solid',
-                            borderColor: item.statusKelulusan === 'diterima' ? '#86efac' : item.statusKelulusan === 'tidak_diterima' ? '#fca5a5' : '#cbd5e1',
-                            background: item.statusKelulusan === 'diterima' ? '#f0fdf4' : item.statusKelulusan === 'tidak_diterima' ? '#fef2f2' : '#f8fafc',
-                            color: item.statusKelulusan === 'diterima' ? '#15803d' : item.statusKelulusan === 'tidak_diterima' ? '#b91c1c' : '#475569',
-                            cursor: 'pointer',
-                            outline: 'none'
-                          }}
-                        >
-                          <option value="proses">Dalam Proses</option>
-                          <option value="diterima">Diterima</option>
-                          <option value="cadangan">Cadangan</option>
-                          <option value="tidak_diterima">Tidak Diterima</option>
-                        </select>
-                      ) : (
-                        <span style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          fontSize: '0.78rem',
-                          fontWeight: 700,
-                          background: item.statusKelulusan === 'diterima' ? '#dcfce7' : item.statusKelulusan === 'tidak_diterima' ? '#fee2e2' : '#f1f5f9',
-                          color: item.statusKelulusan === 'diterima' ? '#15803d' : item.statusKelulusan === 'tidak_diterima' ? '#b91c1c' : '#64748b'
-                        }}>
-                          {item.statusKelulusan === 'diterima' ? 'Diterima' : item.statusKelulusan === 'tidak_diterima' ? 'Tidak Diterima' : item.statusKelulusan === 'cadangan' ? 'Cadangan' : 'Proses'}
-                        </span>
+                            background:
+                              item.statusKelulusan === 'diterima' ? '#dcfce7' :
+                              item.statusKelulusan === 'cadangan' ? '#fef3c7' :
+                              item.statusKelulusan === 'tidak_diterima' ? '#fee2e2' : '#f1f5f9',
+                            color:
+                              item.statusKelulusan === 'diterima' ? '#15803d' :
+                              item.statusKelulusan === 'cadangan' ? '#b45309' :
+                              item.statusKelulusan === 'tidak_diterima' ? '#b91c1c' : '#64748b'
+                          }}>
+                            {item.statusKelulusan === 'diterima' ? 'Diterima' : item.statusKelulusan === 'tidak_diterima' ? 'Tidak Diterima' : item.statusKelulusan === 'cadangan' ? 'Cadangan' : 'Proses'}
+                          </span>
+                          {item.catatanKelulusan && (
+                            <span style={{ fontSize: '0.72rem', color: '#64748b', maxWidth: '180px' }} title={item.catatanKelulusan}>
+                              {item.catatanKelulusan.length > 55 ? `${item.catatanKelulusan.slice(0, 55)}...` : item.catatanKelulusan}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </td>
                     
@@ -2438,6 +2355,20 @@ export default function RekapSpmb() {
         onClose={() => setShowPemetaanJadwalModal(false)}
         applicants={data}
         onSaved={() => fetchData()}
+      />
+
+      {/* Modal Konfigurasi Status Penerimaan Massal */}
+      <ModalPenerimaanMassal
+        isOpen={showPenerimaanMassalModal}
+        onClose={() => setShowPenerimaanMassalModal(false)}
+        applicants={data}
+        filteredApplicants={filteredData}
+        selectedIds={selectedIds}
+        initialSourceMode={penerimaanMassalSource}
+        onSaved={() => {
+          setSelectedIds([]);
+          fetchData();
+        }}
       />
 
       {/* Modal Validasi & Kelola Daftar Ulang */}

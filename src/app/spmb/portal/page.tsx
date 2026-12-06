@@ -557,7 +557,7 @@ export default function SpmbPortalDashboard() {
           </div>
         </div>
 
-        {/* Status Kelulusan Banner (Jika sudah ada keputusan) */}
+        {/* Status Penerimaan Banner (Jika sudah ada keputusan) */}
         {statusKelulusan === 'diterima' && (
           <div style={{
             background: 'linear-gradient(135deg, #15803d, #16a34a)',
@@ -590,6 +590,73 @@ export default function SpmbPortalDashboard() {
               <p style={{ margin: '0', fontSize: '14px', opacity: 0.95, lineHeight: 1.5 }}>
                 Ananda <strong>{data.namaLengkap}</strong> resmi dinyatakan diterima sebagai calon murid baru MTs Almaarif 01 Singosari. Silakan melakukan proses daftar ulang sesuai petunjuk madrasah.
               </p>
+              {data.catatanKelulusan && (
+                <div style={{
+                  marginTop: '10px',
+                  background: 'rgba(255, 255, 255, 0.16)',
+                  border: '1px solid rgba(255, 255, 255, 0.28)',
+                  borderRadius: '10px',
+                  padding: '9px 13px',
+                  fontSize: '13px',
+                  lineHeight: 1.5
+                }}>
+                  <i className="fas fa-comment-dots" style={{ marginRight: '7px' }}></i>
+                  <strong>Catatan Panitia:</strong> {data.catatanKelulusan}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {statusKelulusan === 'cadangan' && (
+          <div style={{
+            background: 'linear-gradient(135deg, #fffbeb, #fef3c7)',
+            border: '1.5px solid #fcd34d',
+            borderRadius: '16px',
+            padding: '22px 24px',
+            color: '#92400e',
+            marginBottom: '24px',
+            boxShadow: '0 6px 16px rgba(217, 119, 6, 0.12)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '16px'
+          }}>
+            <div style={{
+              width: '54px',
+              height: '54px',
+              borderRadius: '50%',
+              background: '#fde68a',
+              color: '#b45309',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '1.6rem',
+              flexShrink: 0
+            }}>
+              <i className="fas fa-clock"></i>
+            </div>
+            <div style={{ flex: 1 }}>
+              <h3 style={{ margin: '0 0 4px 0', fontSize: '1.15rem', fontWeight: 800, color: '#92400e' }}>
+                Status Penerimaan: CADANGAN
+              </h3>
+              <p style={{ margin: '0', fontSize: '13.5px', color: '#78350f', lineHeight: 1.5 }}>
+                Ananda <strong>{data.namaLengkap}</strong> saat ini berada pada daftar <strong>Cadangan</strong>. Panitia SPMB MTs Almaarif 01 Singosari akan menghubungi orang tua/wali apabila tersedia kuota penerimaan.
+              </p>
+              {data.catatanKelulusan && (
+                <div style={{
+                  marginTop: '10px',
+                  background: '#ffffff',
+                  border: '1px solid #fcd34d',
+                  borderRadius: '10px',
+                  padding: '9px 13px',
+                  fontSize: '13px',
+                  color: '#78350f',
+                  lineHeight: 1.5
+                }}>
+                  <i className="fas fa-comment-dots" style={{ marginRight: '7px', color: '#d97706' }}></i>
+                  <strong>Catatan Panitia:</strong> {data.catatanKelulusan}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -606,14 +673,29 @@ export default function SpmbPortalDashboard() {
             alignItems: 'center',
             gap: '16px'
           }}>
-            <i className="fas fa-info-circle" style={{ fontSize: '2rem', color: '#ef4444' }}></i>
-            <div>
+            <i className="fas fa-info-circle" style={{ fontSize: '2rem', color: '#ef4444', flexShrink: 0 }}></i>
+            <div style={{ flex: 1 }}>
               <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem', fontWeight: 800 }}>
                 Informasi Hasil Seleksi
               </h3>
-              <p style={{ margin: '0', fontSize: '13.5px', color: '#7f1d1d' }}>
+              <p style={{ margin: '0', fontSize: '13.5px', color: '#7f1d1d', lineHeight: 1.5 }}>
                 Mohon maaf, ananda saat ini belum dapat diterima pada pilihan kuota jalur ini. Terima kasih telah mengikuti proses seleksi di MTs Almaarif 01 Singosari.
               </p>
+              {data.catatanKelulusan && (
+                <div style={{
+                  marginTop: '10px',
+                  background: '#fff5f5',
+                  border: '1px solid #fecaca',
+                  borderRadius: '10px',
+                  padding: '9px 13px',
+                  fontSize: '13px',
+                  color: '#7f1d1d',
+                  lineHeight: 1.5
+                }}>
+                  <i className="fas fa-comment-dots" style={{ marginRight: '7px', color: '#ef4444' }}></i>
+                  <strong>Catatan Panitia:</strong> {data.catatanKelulusan}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1534,14 +1616,20 @@ export default function SpmbPortalDashboard() {
               </div>
             </div>
 
-            {/* Step 5: Pengumuman Kelulusan */}
+            {/* Step 5: Status Penerimaan */}
             <div style={{ display: 'flex', gap: '16px' }}>
               <div style={{
                 width: '36px',
                 height: '36px',
                 borderRadius: '50%',
-                background: statusKelulusan === 'diterima' ? '#dcfce7' : statusKelulusan === 'tidak_diterima' ? '#fee2e2' : '#f1f5f9',
-                color: statusKelulusan === 'diterima' ? '#16a34a' : statusKelulusan === 'tidak_diterima' ? '#ef4444' : '#94a3b8',
+                background:
+                  statusKelulusan === 'diterima' ? '#dcfce7' :
+                  statusKelulusan === 'cadangan' ? '#fef3c7' :
+                  statusKelulusan === 'tidak_diterima' ? '#fee2e2' : '#f1f5f9',
+                color:
+                  statusKelulusan === 'diterima' ? '#16a34a' :
+                  statusKelulusan === 'cadangan' ? '#d97706' :
+                  statusKelulusan === 'tidak_diterima' ? '#ef4444' : '#94a3b8',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1559,11 +1647,19 @@ export default function SpmbPortalDashboard() {
                   {statusKelulusan === 'diterima' && (
                     <strong style={{ color: '#16a34a' }}>Alhamdulillah, Diterima di MTs Almaarif 01 Singosari.</strong>
                   )}
+                  {statusKelulusan === 'cadangan' && (
+                    <strong style={{ color: '#d97706' }}>Masuk daftar Cadangan. Menunggu informasi ketersediaan kuota dari panitia.</strong>
+                  )}
                   {statusKelulusan === 'tidak_diterima' && (
                     <strong style={{ color: '#ef4444' }}>Belum memenuhi kuota seleksi tahun ini.</strong>
                   )}
                   {statusKelulusan === 'proses' && 'Hasil seleksi akan diumumkan secara serentak di portal ini.'}
                 </p>
+                {data.catatanKelulusan && statusKelulusan !== 'proses' && (
+                  <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: '#475569' }}>
+                    Catatan: {data.catatanKelulusan}
+                  </p>
+                )}
               </div>
             </div>
 

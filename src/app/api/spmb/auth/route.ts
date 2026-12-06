@@ -31,6 +31,8 @@ function mapStudentData(r: any) {
     statusVerifikasiRapor: meta['status_verifikasi_rapor'] || 'menunggu',
     catatanVerifikasiRapor: meta['catatan_verifikasi_rapor'] || '',
     statusKelulusan: meta['status_kelulusan'] || 'proses',
+    catatanKelulusan: meta['catatan_kelulusan'] || '',
+    tglKeputusanPenerimaan: meta['tgl_keputusan_penerimaan'] || '',
     jadwalTes: meta['jadwal_tes'] || '',
     biayaDaftarUlang: meta['biaya_daftar_ulang'] !== undefined && meta['biaya_daftar_ulang'] !== '' ? Number(meta['biaya_daftar_ulang']) : 4500000,
     potonganDaftarUlang: Number(meta['potongan_daftar_ulang'] || 0),

@@ -41,6 +41,8 @@ export async function GET() {
         statusVerifikasiRapor: row.get('status_verifikasi_rapor') || 'menunggu',
         catatanVerifikasiRapor: row.get('catatan_verifikasi_rapor') || '',
         statusKelulusan: row.get('status_kelulusan') || 'proses',
+        catatanKelulusan: row.get('catatan_kelulusan') || '',
+        tglKeputusanPenerimaan: row.get('tgl_keputusan_penerimaan') || '',
         jadwalTes: row.get('jadwal_tes') || '',
         detailJadwalTes: r.metadata?.['detail_jadwal_tes'] || null,
         biayaDaftarUlang: r.metadata?.['biaya_daftar_ulang'] !== undefined && r.metadata?.['biaya_daftar_ulang'] !== '' ? Number(r.metadata['biaya_daftar_ulang']) : 4500000,
