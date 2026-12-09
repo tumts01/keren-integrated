@@ -1036,25 +1036,23 @@ export default function PrestasiPage() {
                                 <i className="fas fa-certificate"></i>
                               </a>
                             )}
+                            <button
+                              onClick={() => handleOpenModal(item)}
+                              className={styles.btnIcon}
+                              title="Edit"
+                              style={{ color: '#10b981' }}
+                            >
+                              <i className="fas fa-edit"></i>
+                            </button>
                             {isAdmin && (
-                              <>
-                                <button
-                                  onClick={() => handleOpenModal(item)}
-                                  className={styles.btnIcon}
-                                  title="Edit"
-                                  style={{ color: '#10b981' }}
-                                >
-                                  <i className="fas fa-edit"></i>
-                                </button>
-                                <button
-                                  onClick={() => handleDelete(item.id!)}
-                                  className={styles.btnIcon}
-                                  title="Hapus"
-                                  style={{ color: '#ef4444' }}
-                                >
-                                  <i className="fas fa-trash"></i>
-                                </button>
-                              </>
+                              <button
+                                onClick={() => handleDelete(item.id!)}
+                                className={styles.btnIcon}
+                                title="Hapus"
+                                style={{ color: '#ef4444' }}
+                              >
+                                <i className="fas fa-trash"></i>
+                              </button>
                             )}
                           </div>
                         </td>
