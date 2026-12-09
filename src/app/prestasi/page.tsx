@@ -823,23 +823,18 @@ export default function PrestasiPage() {
               : 'Kelola rekapitulasi data prestasi siswa madrasah'}
           </p>
         </div>
-        {isAdmin && (
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button className={styles.btnAdd} onClick={handleExportExcel} style={{ backgroundColor: '#10b981' }} title="Export data ke Excel">
-              <i className="fas fa-file-excel"></i> Export Excel
-            </button>
-            <button className={styles.btnImport} onClick={handleOpenImportModal} title="Input massal dengan template Excel">
-              <i className="fas fa-file-upload"></i> Import Excel
-            </button>
-            <button
-              className={styles.btnAdd}
-              onClick={() => handleOpenModal()}
-              style={isGuruTab ? { backgroundColor: '#059669' } : undefined}
-            >
-              <i className="fas fa-plus"></i> Tambah Prestasi {isGuruTab ? 'Guru/Staf' : 'Siswa'}
-            </button>
-          </div>
-        )}
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button className={styles.btnAdd} onClick={handleExportExcel} style={{ backgroundColor: '#10b981' }} title="Export data ke Excel">
+            <i className="fas fa-file-excel"></i> Export Excel
+          </button>
+          <button
+            className={styles.btnAdd}
+            onClick={() => handleOpenModal()}
+            style={isGuruTab ? { backgroundColor: '#059669' } : undefined}
+          >
+            <i className="fas fa-plus"></i> Tambah Prestasi {isGuruTab ? 'Guru/Staf' : 'Siswa'}
+          </button>
+        </div>
       </div>
 
       {/* TAB SWITCHER: PRESTASI SISWA vs PRESTASI GURU & STAF */}
