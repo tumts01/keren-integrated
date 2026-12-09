@@ -1065,13 +1065,17 @@ export default function NilaiSiswaPage() {
             </td>
           </tr>
           <tr>
-            <td colspan="2" style="padding-top: 18px; vertical-align: top; text-align: center;">
-              Mengetahui,<br/>
-              Kepala Madrasah
-              <div style="height: 76px; display: flex; align-items: center; justify-content: center; margin: 2px 0 -4px 0;">
-                <img src="${ttdKamadSrc}" alt="TTD Kepala Madrasah" style="max-height: 80px; max-width: 160px; object-fit: contain; mix-blend-mode: multiply;" />
+            <td colspan="2" style="padding-top: 16px; vertical-align: top; text-align: center;">
+              <div style="position: relative; z-index: 2;">
+                Mengetahui,<br/>
+                Kepala Madrasah
               </div>
-              <b><u>Dwi Retno Palupi, M.Pd.</u></b>
+              <img
+                src="${ttdKamadSrc}"
+                alt="TTD Kepala Madrasah"
+                style="height: 138px; width: auto; max-width: 240px; object-fit: contain; display: block; margin: -22px auto -24px auto; mix-blend-mode: multiply; position: relative; z-index: 1; pointer-events: none;"
+              />
+              <b style="position: relative; z-index: 2;"><u>Dwi Retno Palupi, M.Pd.</u></b>
             </td>
           </tr>
         </table>
