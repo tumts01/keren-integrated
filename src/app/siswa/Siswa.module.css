@@ -403,13 +403,42 @@
 }
 
 @media (max-width: 768px) {
+  .container {
+    height: auto;
+    min-height: 0;
+    gap: 14px;
+  }
+
   .stickyTop {
-    padding: 16px;
-    margin-left: -16px;
-    margin-right: -16px;
-    padding-left: 16px;
-    padding-right: 16px;
+    position: static;
+    top: auto;
+    z-index: auto;
+    background-color: transparent;
+    padding: 0 0 4px 0;
+    margin-left: 0;
+    margin-right: 0;
     gap: 12px;
+  }
+
+  .card {
+    flex: none;
+    min-height: auto;
+  }
+
+  .tableContainer {
+    overflow-x: auto;
+    overflow-y: visible;
+    flex: none;
+  }
+
+  .table th {
+    position: static;
+  }
+
+  .table th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 3;
   }
 
   .statsGrid {
