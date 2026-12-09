@@ -2534,15 +2534,26 @@ export default function PresensiPage() {
     if (rsFilterFrom && r.tanggal < rsFilterFrom) return false;
     if (rsFilterTo && r.tanggal > rsFilterTo) return false;
     if (rsFilterNama && !r.namaSiswa.toLowerCase().includes(rsFilterNama.toLowerCase())) return false;
-    if (rsFilterKelas && r.kelas.trim() !== rsFilterKelas.trim()) return false;
+    if (rsFilterKelas && (r.kelas || '').trim().toUpperCase() !== rsFilterKelas.trim().toUpperCase()) return false;
     if (rsFilterDomisili && (r.domisili || '').trim() !== rsFilterDomisili.trim()) return false; if (rsFilterMapel && (r.mapel || '').trim().toLowerCase() !== rsFilterMapel.trim().toLowerCase()) return false;
     return true;
   }).sort((a, b) => {
     const dc = (a.tanggal || '').localeCompare(b.tanggal || '');
     return dc !== 0 ? dc : (a.namaSiswa || '').localeCompare(b.namaSiswa || '', 'id');
   });
-  const rsKelasList = Array.from(new Set(rekapSiswaData.map(r => (r.kelas || '').trim()).filter(Boolean))).sort() as string[];
-  const rsDomisiliList = Array.from(new Set(rekapSiswaData.map(r => (r.domisili || '').trim()).filter(Boolean))).sort() as string[]; const rsMapelList = Array.from(new Set(rekapSiswaData.map(r => (r.mapel || '').trim()).filter(Boolean))).sort() as string[];
+  const rsKelasList = Array.from(
+    new Set([
+      ...kelasList.map(k => String(k || '').trim()).filter(Boolean),
+      ...rekapSiswaData.map(r => (r.kelas || '').trim()).filter(Boolean),
+    ])
+  ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) as string[];
+  const rsDomisiliList = Array.from(new Set(rekapSiswaData.map(r => (r.domisili || '').trim()).filter(Boolean))).sort() as string[];
+  const rsMapelList = Array.from(
+    new Set([
+      ...mapelList.map(m => String(m || '').trim()).filter(Boolean),
+      ...rekapSiswaData.map(r => (r.mapel || '').trim()).filter(Boolean),
+    ])
+  ).sort((a, b) => a.localeCompare(b, 'id')) as string[];
   const rsAlphaMap: Record<string, { nama: string; kelas: string; domisili: string; S: number; I: number; A: number }> = {};
   for (const r of rsFiltered) {
     const nm = r.namaSiswa; const jm = countJamSIA(r.jamKe);
@@ -4480,7 +4491,10 @@ export default function PresensiPage() {
                 <select value={filterKelasRekap} onChange={e => setFilterKelasRekap(e.target.value)}
                   style={{ padding: '7px 12px', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '0.9rem', minWidth: 150 }}>
                   <option value="">Semua Kelas</option>
-                  {kelasListRekap.map(k => <option key={k} value={k}>{k}</option>)}
+                  {Array.from(new Set([...kelasList.map(k => String(k || '').trim()), ...kelasListRekap]))
+                    .filter(Boolean)
+                    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+                    .map(k => <option key={k} value={k}>{k}</option>)}
                 </select>
               </div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
