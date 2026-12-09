@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import styles from './Persuratan.module.css';
 import * as XLSX from 'xlsx';
 import InlineLoading from '@/components/InlineLoading';
+import { compressDocumentImage, formatFileSize } from '@/lib/image-compression';
 
 interface SuratKeluar {
   id: number;
@@ -470,42 +471,178 @@ export default function PersuratanPage() {
     setShowUploadModal(true);
   };
 
+  const MAX_DIRECT_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
+  const SERVER_UPLOAD_THRESHOLD_BYTES = 3.5 * 1024 * 1024; // 3.5 MB (batas aman Vercel Serverless 4.5 MB)
+
+  const inferPersuratanMimeType = (file: File): string => {
+    if (file.type && file.type.trim()) return file.type.trim();
+    const lower = (file.name || '').toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+    if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (lower.endsWith('.doc')) return 'application/msword';
+    return 'application/octet-stream';
+  };
+
+  const fileToBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        const commaIdx = res.indexOf(',');
+        resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('Gagal membaca file dari perangkat.'));
+      reader.readAsDataURL(file);
+    });
+
+  const safeParseJsonResponse = async (res: Response): Promise<{ ok: boolean; status: number; json: any; rawText: string }> => {
+    const rawText = await res.text();
+    try {
+      const json = JSON.parse(rawText);
+      return { ok: res.ok, status: res.status, json, rawText };
+    } catch {
+      return { ok: false, status: res.status, json: null, rawText };
+    }
+  };
+
+  const uploadDirectToGoogleDrive = async (file: File): Promise<string> => {
+    const cfgRes = await fetch('/api/persuratan/upload', { method: 'GET', cache: 'no-store' });
+    const cfgParsed = await safeParseJsonResponse(cfgRes);
+    if (!cfgParsed.ok || !cfgParsed.json?.success || !cfgParsed.json?.uploadUrl || !cfgParsed.json?.folderId) {
+      throw new Error(cfgParsed.json?.error || `Gagal mengambil konfigurasi upload (HTTP ${cfgParsed.status}).`);
+    }
+
+    const { uploadUrl, folderId } = cfgParsed.json;
+    const base64Data = await fileToBase64(file);
+    const mimeType = inferPersuratanMimeType(file);
+
+    let lastErr: any = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const params = new URLSearchParams();
+        params.append('fileData', base64Data);
+        params.append('fileName', file.name);
+        params.append('mimeType', mimeType);
+        params.append('folderId', folderId);
+
+        const driveRes = await fetch(uploadUrl, {
+          method: 'POST',
+          body: params,
+        });
+        const driveParsed = await safeParseJsonResponse(driveRes);
+        if (driveParsed.json?.success && driveParsed.json?.url) {
+          return driveParsed.json.url;
+        }
+        throw new Error(
+          driveParsed.json?.error ||
+            `Google Drive menolak file (HTTP ${driveParsed.status}). Coba perkecil ukuran file jika terlalu besar.`
+        );
+      } catch (err: any) {
+        lastErr = err;
+        if (attempt < 2) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+      }
+    }
+    throw lastErr || new Error('Gagal mengunggah langsung ke Google Drive.');
+  };
+
+  const preparePersuratanFile = async (rawFile: File): Promise<File> => {
+    if (rawFile.size > MAX_DIRECT_UPLOAD_BYTES) {
+      throw new Error(
+        `Ukuran file (${formatFileSize(rawFile.size)}) melebihi batas maksimal 25 MB. Silakan kompres PDF terlebih dahulu.`
+      );
+    }
+    if (rawFile.type.startsWith('image/')) {
+      const compressed = await compressDocumentImage(rawFile, {
+        maxDimension: 2200,
+        initialQuality: 0.85,
+        maxFileSizeBytes: 2.5 * 1024 * 1024,
+      });
+      return compressed.file;
+    }
+    return rawFile;
+  };
+
   const handleFileUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadTarget) return;
-    if (!fileInputRef.current?.files?.[0]) {
+    const rawFile = fileInputRef.current?.files?.[0];
+    if (!rawFile) {
       showToast("Silakan pilih file terlebih dahulu", 'error');
       return;
     }
 
     setUploading(true);
-    const formData = new FormData();
-    formData.append('file', fileInputRef.current.files[0]);
-    formData.append('rowNumber', String(uploadTarget.rowNumber));
-    formData.append('type', uploadTarget.type);
-
     try {
-      const res = await fetch('/api/persuratan/upload', {
-        method: 'POST',
-        body: formData,
-      });
-      const result = await res.json();
-      if (result.success) {
+      const fileToUpload = await preparePersuratanFile(rawFile);
+      let result: any = null;
+
+      const saveViaDirectDrive = async () => {
+        const uploadedUrl = await uploadDirectToGoogleDrive(fileToUpload);
+        const saveRes = await fetch('/api/persuratan/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rowNumber: uploadTarget.rowNumber,
+            type: uploadTarget.type,
+            fileUrl: uploadedUrl,
+          }),
+        });
+        const saveParsed = await safeParseJsonResponse(saveRes);
+        if (!saveParsed.json) {
+          throw new Error(`Server tidak merespons JSON saat menyimpan arsip (HTTP ${saveParsed.status}).`);
+        }
+        return saveParsed.json;
+      };
+
+      if (fileToUpload.size > SERVER_UPLOAD_THRESHOLD_BYTES) {
+        // File besar (> 3.5 MB) langsung ke Google Drive agar bebas dari batas payload 4.5 MB Vercel
+        result = await saveViaDirectDrive();
+      } else {
+        const formData = new FormData();
+        formData.append('file', fileToUpload);
+        formData.append('rowNumber', String(uploadTarget.rowNumber));
+        formData.append('type', uploadTarget.type);
+
+        const res = await fetch('/api/persuratan/upload', {
+          method: 'POST',
+          body: formData,
+        });
+        const parsed = await safeParseJsonResponse(res);
+
+        // Jika server terkena limit payload (413), timeout (504), atau respon non-JSON, otomatis fallback upload langsung
+        if (!parsed.json && (parsed.status === 413 || parsed.status === 504 || parsed.status >= 500)) {
+          result = await saveViaDirectDrive();
+        } else if (!parsed.json) {
+          throw new Error(`Respon server tidak valid (HTTP ${parsed.status}). Silakan coba lagi atau login ulang.`);
+        } else {
+          result = parsed.json;
+        }
+      }
+
+      if (result?.success) {
         showToast('File berhasil diarsipkan ke Google Drive!', 'success');
         setShowUploadModal(false);
-        // Optimistic update — update fileScan di state lokal
-        const fileUrl = result.fileUrl || '#';
+        const fileUrl = result.url || result.fileUrl || '#';
         if (uploadTarget.type === 'keluar') {
           setDataKeluar(prev => prev.map(s => s.rowNumber === uploadTarget.rowNumber ? { ...s, fileScan: fileUrl } : s));
         } else {
           setDataMasuk(prev => prev.map(s => s.rowNumber === uploadTarget.rowNumber ? { ...s, fileScan: fileUrl } : s));
         }
+        if (fileInputRef.current) fileInputRef.current.value = '';
         setUploadTarget(null);
       } else {
-        showToast(`Gagal upload: ${result.error}`, 'error');
+        showToast(`Gagal upload: ${result?.error || 'Kesalahan tidak diketahui'}`, 'error');
       }
-    } catch (error) {
-      showToast('Terjadi kesalahan sistem saat upload file.', 'error');
+    } catch (error: any) {
+      console.error('Upload Arsip Error:', error);
+      showToast(error?.message || 'Terjadi kesalahan sistem saat upload file.', 'error');
     } finally {
       setUploading(false);
     }
@@ -513,7 +650,8 @@ export default function PersuratanPage() {
 
   const handleAddMasukSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addMasukFileRef.current?.files?.[0]) {
+    const rawFile = addMasukFileRef.current?.files?.[0];
+    if (!rawFile) {
       showToast("File scan/arsip surat wajib diupload", 'error');
       return;
     }
@@ -523,38 +661,74 @@ export default function PersuratanPage() {
     }
 
     setAddingMasuk(true);
-    const formData = new FormData();
-    formData.append('tanggal', addMasukTanggal);
-    formData.append('namaSurat', addMasukNama);
-    formData.append('asalSurat', addMasukPengirim);
-    formData.append('file', addMasukFileRef.current.files[0]);
-
     try {
-      const res = await fetch('/api/persuratan/add-masuk', {
-        method: 'POST',
-        body: formData,
-      });
-      const result = await res.json();
-      if (result.success) {
+      const fileToUpload = await preparePersuratanFile(rawFile);
+      let result: any = null;
+
+      const saveMasukViaDirectDrive = async () => {
+        const uploadedUrl = await uploadDirectToGoogleDrive(fileToUpload);
+        const saveRes = await fetch('/api/persuratan/add-masuk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tanggal: addMasukTanggal,
+            namaSurat: addMasukNama,
+            asalSurat: addMasukPengirim,
+            fileUrl: uploadedUrl,
+          }),
+        });
+        const saveParsed = await safeParseJsonResponse(saveRes);
+        if (!saveParsed.json) {
+          throw new Error(`Server tidak merespons JSON saat menyimpan surat masuk (HTTP ${saveParsed.status}).`);
+        }
+        return saveParsed.json;
+      };
+
+      if (fileToUpload.size > SERVER_UPLOAD_THRESHOLD_BYTES) {
+        result = await saveMasukViaDirectDrive();
+      } else {
+        const formData = new FormData();
+        formData.append('tanggal', addMasukTanggal);
+        formData.append('namaSurat', addMasukNama);
+        formData.append('asalSurat', addMasukPengirim);
+        formData.append('file', fileToUpload);
+
+        const res = await fetch('/api/persuratan/add-masuk', {
+          method: 'POST',
+          body: formData,
+        });
+        const parsed = await safeParseJsonResponse(res);
+
+        if (!parsed.json && (parsed.status === 413 || parsed.status === 504 || parsed.status >= 500)) {
+          result = await saveMasukViaDirectDrive();
+        } else if (!parsed.json) {
+          throw new Error(`Respon server tidak valid (HTTP ${parsed.status}).`);
+        } else {
+          result = parsed.json;
+        }
+      }
+
+      if (result?.success) {
         showToast('Surat Masuk berhasil ditambahkan dan diarsipkan!', 'success');
         setShowAddMasukModal(false);
-        // Optimistic update — tambah langsung ke state lokal
         const newMasuk: SuratMasuk = {
-          id: Date.now(),
+          id: result.rowNumber || Date.now(),
           rowNumber: result.rowNumber || (dataMasuk.length > 0 ? dataMasuk[0].rowNumber + 1 : 1),
           tanggal: addMasukTanggal,
           namaSurat: addMasukNama,
           pengirim: addMasukPengirim,
-          fileScan: result.fileUrl || '',
+          fileScan: result.url || result.fileUrl || '',
         };
         setDataMasuk(prev => [newMasuk, ...prev]);
         setAddMasukNama('');
         setAddMasukPengirim('');
+        if (addMasukFileRef.current) addMasukFileRef.current.value = '';
       } else {
-        showToast(`Gagal menambahkan surat: ${result.error}`, 'error');
+        showToast(`Gagal menambahkan surat: ${result?.error || 'Kesalahan tidak diketahui'}`, 'error');
       }
-    } catch (error) {
-      showToast('Terjadi kesalahan sistem saat menyimpan surat.', 'error');
+    } catch (error: any) {
+      console.error('Add Surat Masuk Error:', error);
+      showToast(error?.message || 'Terjadi kesalahan sistem saat menyimpan surat.', 'error');
     } finally {
       setAddingMasuk(false);
     }
@@ -980,6 +1154,9 @@ export default function PersuratanPage() {
                     }}
                     required
                   />
+                  <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '6px' }}>
+                    Maksimal 25 MB. File PDF besar otomatis diunggah langsung ke Google Drive.
+                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
                   <button type="button" className="btn" style={{ background: '#f1f5f9', color: '#475569' }} onClick={() => setShowUploadModal(false)} disabled={uploading}>
