@@ -5,8 +5,11 @@ import * as XLSX from 'xlsx';
 import styles from './Prestasi.module.css';
 import InlineLoading from '@/components/InlineLoading';
 
+type KategoriPrestasi = 'siswa' | 'guru_staf';
+
 interface Prestasi {
   id?: number;
+  kategori?: KategoriPrestasi;
   no: string | number;
   tahun_pelajaran: string;
   tanggal: string;
@@ -27,6 +30,21 @@ interface ParsedPreviewRow extends Prestasi {
   missingFields: string[];
 }
 
+const MONTH_MAP: Record<string, string> = {
+  januari: '01', january: '01', jan: '01',
+  februari: '02', february: '02', feb: '02',
+  maret: '03', march: '03', mar: '03',
+  april: '04', apr: '04',
+  mei: '05', may: '05',
+  juni: '06', june: '06', jun: '06',
+  juli: '07', july: '07', jul: '07',
+  agustus: '08', august: '08', agu: '08', aug: '08',
+  september: '09', sep: '09', sept: '09',
+  oktober: '10', october: '10', okt: '10', oct: '10',
+  november: '11', nov: '11',
+  desember: '12', december: '12', des: '12', dec: '12',
+};
+
 function parseExcelDate(val: any): string {
   if (!val) return '';
   if (val instanceof Date && !isNaN(val.getTime())) {
@@ -34,6 +52,14 @@ function parseExcelDate(val: any): string {
   }
   const str = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+
+  // DD Month YYYY (Indo / Eng, e.g. "1 April 2023")
+  const mText = str.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (mText) {
+    const d = mText[1].padStart(2, '0');
+    const mo = MONTH_MAP[mText[2].toLowerCase()];
+    if (mo) return `${mText[3]}-${mo}-${d}`;
+  }
 
   // DD/MM/YYYY or DD-MM-YYYY
   const m1 = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
@@ -64,9 +90,20 @@ function parseExcelDate(val: any): string {
   return str;
 }
 
-function normalizeTingkat(raw: string): string {
+function deriveTahunPelajaran(isoDate: string): string {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '2026-2027';
+  const y = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  return mo >= 7 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+}
+
+function normalizeTingkat(raw: string, preserveSpecificKabKota = false): string {
   const clean = (raw || '').toString().trim().toUpperCase();
   if (!clean) return 'KABUPATEN/KOTA';
+  if (preserveSpecificKabKota && (clean === 'KABUPATEN MALANG' || clean === 'KOTA MALANG')) {
+    return clean;
+  }
   if (clean.includes('INTERNASIONAL')) return 'INTERNASIONAL';
   if (clean.includes('NASIONAL')) return 'NASIONAL';
   if (clean.includes('PROVINSI') || clean.includes('PROV')) return 'PROVINSI';
@@ -75,10 +112,20 @@ function normalizeTingkat(raw: string): string {
   return clean;
 }
 
+function formatDateInputValue(raw: string): string {
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const d = new Date(raw);
+  if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
+  return '';
+}
+
 export default function PrestasiPage() {
-  const [data, setData] = useState<Prestasi[]>([]);
+  const [activeTab, setActiveTab] = useState<KategoriPrestasi>('siswa');
+  const [dataSiswa, setDataSiswa] = useState<Prestasi[]>([]);
+  const [dataGuru, setDataGuru] = useState<Prestasi[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTahun, setFilterTahun] = useState('Semua');
   const [filterTingkat, setFilterTingkat] = useState('Semua');
@@ -96,18 +143,19 @@ export default function PrestasiPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [form, setForm] = useState<Prestasi>({
+    kategori: 'siswa',
     no: '', tahun_pelajaran: '2026-2027', tanggal: '', nama: '', kelas: '',
     nama_lomba: '', penyelenggara: '', peringkat: '', tingkat: 'KABUPATEN/KOTA',
     link_sertifikat: '', induk: '', sertifikat_fisik: '', emis: ''
   });
 
   const [siswaList, setSiswaList] = useState<any[]>([]);
+  const [guruList, setGuruList] = useState<any[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     fetchData();
-    
-    // Check if user is admin / authorized
+
     const storedUser = localStorage.getItem('keren_user_data');
     if (storedUser) {
       try {
@@ -125,7 +173,7 @@ export default function PrestasiPage() {
         ) {
           setIsAdmin(true);
         }
-      } catch(e) {
+      } catch {
         setIsAdmin(true);
       }
     } else {
@@ -136,22 +184,33 @@ export default function PrestasiPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [resPrestasi, resSiswa] = await Promise.all([
-        fetch('/api/prestasi'),
-        fetch('/api/siswa')
+      const [resPrestasiSiswa, resPrestasiGuru, resSiswa, resGuru] = await Promise.all([
+        fetch('/api/prestasi?kategori=siswa', { cache: 'no-store' }),
+        fetch('/api/prestasi?kategori=guru_staf', { cache: 'no-store' }),
+        fetch('/api/siswa'),
+        fetch('/api/guru'),
       ]);
-      const jsonPrestasi = await resPrestasi.json();
-      if (jsonPrestasi.success) {
-        setData(jsonPrestasi.data);
+
+      const jsonSiswaPrestasi = await resPrestasiSiswa.json();
+      if (jsonSiswaPrestasi.success) {
+        setDataSiswa(jsonSiswaPrestasi.data || []);
       }
-      
+
+      const jsonGuruPrestasi = await resPrestasiGuru.json();
+      if (jsonGuruPrestasi.success) {
+        setDataGuru(jsonGuruPrestasi.data || []);
+      }
+
       const jsonSiswa = await resSiswa.json();
-      if (jsonSiswa.success) {
-        // Hanya ambil data siswa terbaru (isLatest) dan pastikan tidak duplikat induk
+      if (jsonSiswa.success && Array.isArray(jsonSiswa.data)) {
         const latestSiswa = jsonSiswa.data.filter((s: any) => s.isLatest);
-        // Buat deduplikasi kalau-kalau induknya sama
         const uniqueSiswa = Array.from(new Map(latestSiswa.map((s: any) => [s.nis, s])).values());
         setSiswaList(uniqueSiswa);
+      }
+
+      const jsonGuru = await resGuru.json();
+      if (jsonGuru.success && Array.isArray(jsonGuru.data)) {
+        setGuruList(jsonGuru.data);
       }
     } catch (err) {
       console.error(err);
@@ -160,29 +219,77 @@ export default function PrestasiPage() {
     }
   };
 
-  const uniqueTahun = Array.from(new Set(data.map(d => d.tahun_pelajaran).filter(Boolean)));
-  const uniqueTingkat = Array.from(new Set(data.map(d => d.tingkat).filter(Boolean)));
+  const isGuruTab = activeTab === 'guru_staf';
+  const activeData = isGuruTab ? dataGuru : dataSiswa;
+
+  // Map nama guru -> jabatan untuk informasi tambahan di tabel
+  const guruJabatanMap = useMemo(() => {
+    const map = new Map<string, string>();
+    guruList.forEach((g: any) => {
+      const nm = String(g.nama || '').trim().toLowerCase();
+      if (nm && g.jabatan) {
+        map.set(nm, String(g.jabatan).trim());
+      }
+    });
+    return map;
+  }, [guruList]);
+
+  const handleSwitchTab = (tab: KategoriPrestasi) => {
+    setActiveTab(tab);
+    setSearchQuery('');
+    setFilterTahun('Semua');
+    setFilterTingkat('Semua');
+  };
+
+  const uniqueTahun = useMemo(
+    () => Array.from(new Set(activeData.map(d => d.tahun_pelajaran).filter(Boolean))).sort().reverse(),
+    [activeData]
+  );
+
+  const uniqueTingkat = useMemo(
+    () => Array.from(new Set(activeData.map(d => d.tingkat).filter(Boolean))).sort(),
+    [activeData]
+  );
 
   const filteredData = useMemo(() => {
-    return data.filter(item => {
-      const matchSearch = item.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          item.nama_lomba.toLowerCase().includes(searchQuery.toLowerCase());
+    const q = searchQuery.toLowerCase().trim();
+    return activeData.filter(item => {
+      const matchSearch =
+        !q ||
+        (item.nama || '').toLowerCase().includes(q) ||
+        (item.nama_lomba || '').toLowerCase().includes(q) ||
+        (item.penyelenggara || '').toLowerCase().includes(q) ||
+        (item.peringkat || '').toLowerCase().includes(q);
       const matchTahun = filterTahun === 'Semua' || item.tahun_pelajaran === filterTahun;
       const matchTingkat = filterTingkat === 'Semua' || item.tingkat === filterTingkat;
       return matchSearch && matchTahun && matchTingkat;
     });
-  }, [data, searchQuery, filterTahun, filterTingkat]);
+  }, [activeData, searchQuery, filterTahun, filterTingkat]);
 
   const handleOpenModal = (prestasi?: Prestasi) => {
     if (prestasi) {
       setEditingData(prestasi);
-      setForm(prestasi);
+      setForm({
+        ...prestasi,
+        kategori: prestasi.kategori || activeTab,
+      });
     } else {
       setEditingData(null);
       setForm({
-        no: data.length + 1, tahun_pelajaran: '2026-2027', tanggal: '', nama: '', kelas: '',
-        nama_lomba: '', penyelenggara: '', peringkat: '', tingkat: 'KABUPATEN/KOTA',
-        link_sertifikat: '', induk: '', sertifikat_fisik: '', emis: ''
+        kategori: activeTab,
+        no: activeData.length + 1,
+        tahun_pelajaran: '2026-2027',
+        tanggal: '',
+        nama: '',
+        kelas: '',
+        nama_lomba: '',
+        penyelenggara: '',
+        peringkat: '',
+        tingkat: isGuruTab ? 'NASIONAL' : 'KABUPATEN/KOTA',
+        link_sertifikat: '',
+        induk: '',
+        sertifikat_fisik: '',
+        emis: ''
       });
     }
     setIsModalOpen(true);
@@ -192,10 +299,15 @@ export default function PrestasiPage() {
     e.preventDefault();
     setIsSaving(true);
     try {
+      const payload = {
+        ...form,
+        kategori: form.kategori || activeTab,
+        tahun_pelajaran: form.tahun_pelajaran || deriveTahunPelajaran(form.tanggal),
+      };
       const res = await fetch('/api/prestasi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
+        body: JSON.stringify(payload)
       });
       const result = await res.json();
       if (result.success) {
@@ -205,7 +317,7 @@ export default function PrestasiPage() {
       } else {
         Swal.fire('Gagal', result.error, 'error');
       }
-    } catch (err) {
+    } catch {
       Swal.fire('Error', 'Terjadi kesalahan sistem', 'error');
     } finally {
       setIsSaving(false);
@@ -215,7 +327,7 @@ export default function PrestasiPage() {
   const handleDelete = async (id: number) => {
     const confirm = await Swal.fire({
       title: 'Hapus data?',
-      text: 'Data prestasi ini akan dihapus secara permanen.',
+      text: `Data prestasi ${isGuruTab ? 'guru/staf' : 'siswa'} ini akan dihapus secara permanen.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#ef4444',
@@ -232,14 +344,14 @@ export default function PrestasiPage() {
         } else {
           Swal.fire('Gagal', result.error, 'error');
         }
-      } catch (err) {
+      } catch {
         Swal.fire('Error', 'Gagal menghapus data', 'error');
       }
     }
   };
 
   const stats = useMemo(() => {
-    const s = { internasional: 0, nasional: 0, provinsi: 0, kabupaten: 0, kecamatan: 0 };
+    const s = { internasional: 0, nasional: 0, provinsi: 0, kabupaten: 0, kecamatan: 0, withCert: 0 };
     filteredData.forEach(item => {
       const t = (item.tingkat || '').toUpperCase();
       if (t.includes('INTERNASIONAL')) s.internasional++;
@@ -247,15 +359,52 @@ export default function PrestasiPage() {
       else if (t.includes('PROVINSI')) s.provinsi++;
       else if (t.includes('KABUPATEN') || t.includes('KOTA')) s.kabupaten++;
       else if (t.includes('KECAMATAN')) s.kecamatan++;
+      if (item.link_sertifikat && String(item.link_sertifikat).trim()) s.withCert++;
     });
     return s;
   }, [filteredData]);
+
+  const certPercentage = filteredData.length > 0
+    ? ((stats.withCert / filteredData.length) * 100).toFixed(1)
+    : '0.0';
 
   const handleExportExcel = () => {
     if (filteredData.length === 0) {
       Swal.fire('Info', 'Tidak ada data untuk diekspor', 'info');
       return;
     }
+
+    if (isGuruTab) {
+      const ws_data = filteredData.map((item, index) => ({
+        'No': index + 1,
+        'Tahun Pelajaran': item.tahun_pelajaran || '',
+        'Tanggal': item.tanggal || '',
+        'Nama Guru/Staf': item.nama || '',
+        'Nama Lomba/Prestasi': item.nama_lomba || '',
+        'Penyelenggara': item.penyelenggara || '',
+        'Peringkat': item.peringkat || '',
+        'Tingkat': item.tingkat || '',
+        'Link Sertifikat': item.link_sertifikat || '',
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(ws_data);
+      ws['!cols'] = [
+        { wch: 6 },
+        { wch: 16 },
+        { wch: 14 },
+        { wch: 34 },
+        { wch: 46 },
+        { wch: 34 },
+        { wch: 20 },
+        { wch: 20 },
+        { wch: 42 },
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Prestasi Guru & Staf');
+      XLSX.writeFile(wb, `Data_Prestasi_Guru_Staf_${new Date().toISOString().split('T')[0]}.xlsx`);
+      return;
+    }
+
     const ws_data = filteredData.map((item, index) => ({
       'No': index + 1,
       'Tahun Pelajaran': item.tahun_pelajaran,
@@ -271,7 +420,7 @@ export default function PrestasiPage() {
       'Sertifikat Fisik': item.sertifikat_fisik || '',
       'EMIS': item.emis || ''
     }));
-    
+
     const ws = XLSX.utils.json_to_sheet(ws_data);
     ws['!cols'] = [
       { wch: 6 },
@@ -289,12 +438,70 @@ export default function PrestasiPage() {
       { wch: 10 },
     ];
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Data Prestasi");
+    XLSX.utils.book_append_sheet(wb, ws, 'Data Prestasi');
     XLSX.writeFile(wb, `Data_Prestasi_Siswa_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  // Unduh Template Excel Resmi
+  // Unduh Template Excel Resmi (sesuai tab aktif)
   const handleDownloadTemplate = () => {
+    if (isGuruTab) {
+      const templateRows = [
+        {
+          'No': 1,
+          'Tahun Pelajaran': '2026-2027',
+          'Tanggal': '2026-09-24',
+          'Nama Guru/Staf': 'IRAWAN YUNUS ZAMHARI, S.Pd.',
+          'Nama Lomba/Prestasi': 'JUARA 3 LOMBA CATUR KATEGORI GURU MAARIF DAY 2026',
+          'Penyelenggara': 'LP MAARIF NU',
+          'Peringkat': 'JUARA 3',
+          'Tingkat': 'KABUPATEN MALANG',
+          'Link Sertifikat': 'https://drive.google.com/file/d/contoh-link-sertifikat'
+        },
+        {
+          'No': 2,
+          'Tahun Pelajaran': '2025-2026',
+          'Tanggal': '2025-06-04',
+          'Nama Guru/Staf': 'IRA WIRDATUS SOLICHAH, S.Si., M.Pd.',
+          'Nama Lomba/Prestasi': 'PENULIS E-BOOK KURIKULUM CINTA',
+          'Penyelenggara': 'CV. EDUPEDIA PUBLISHER',
+          'Peringkat': '',
+          'Tingkat': 'NASIONAL',
+          'Link Sertifikat': ''
+        }
+      ];
+
+      const ws = XLSX.utils.json_to_sheet(templateRows);
+      ws['!cols'] = [
+        { wch: 6 },
+        { wch: 16 },
+        { wch: 14 },
+        { wch: 34 },
+        { wch: 46 },
+        { wch: 32 },
+        { wch: 18 },
+        { wch: 20 },
+        { wch: 40 },
+      ];
+
+      const guideRows = [
+        { 'PANDUAN TEMPLATE IMPORT PRESTASI GURU & STAF': 'PETUNJUK PENGISIAN' },
+        { 'PANDUAN TEMPLATE IMPORT PRESTASI GURU & STAF': '' },
+        { 'PANDUAN TEMPLATE IMPORT PRESTASI GURU & STAF': '1. Kolom WAJIB diisi: Nama Guru/Staf dan Nama Lomba/Prestasi.' },
+        { 'PANDUAN TEMPLATE IMPORT PRESTASI GURU & STAF': '2. Kolom Peringkat & Penyelenggara bersifat opsional (boleh dikosongkan untuk pembina/presenter/penulis).' },
+        { 'PANDUAN TEMPLATE IMPORT PRESTASI GURU & STAF': '3. Kolom Tanggal: Format YYYY-MM-DD (misal 2026-09-24) atau format teks seperti "24 September 2026".' },
+        { 'PANDUAN TEMPLATE IMPORT PRESTASI GURU & STAF': '4. Kolom Tahun Pelajaran: Jika dikosongkan akan otomatis dihitung dari Tanggal.' },
+        { 'PANDUAN TEMPLATE IMPORT PRESTASI GURU & STAF': '5. Kolom Tingkat: KECAMATAN, KABUPATEN MALANG, KOTA MALANG, KABUPATEN/KOTA, PROVINSI, NASIONAL, INTERNASIONAL.' },
+      ];
+      const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+      wsGuide['!cols'] = [{ wch: 95 }];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Template Prestasi Guru');
+      XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan Pengisian');
+      XLSX.writeFile(wb, 'Template_Import_Prestasi_Guru_Staf.xlsx');
+      return;
+    }
+
     const templateRows = [
       {
         'No': 1,
@@ -377,10 +584,10 @@ export default function PrestasiPage() {
     wsGuide['!cols'] = [{ wch: 100 }];
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Template Prestasi");
-    XLSX.utils.book_append_sheet(wb, wsGuide, "Panduan Pengisian");
+    XLSX.utils.book_append_sheet(wb, ws, 'Template Prestasi');
+    XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan Pengisian');
 
-    XLSX.writeFile(wb, "Template_Import_Prestasi_Siswa.xlsx");
+    XLSX.writeFile(wb, 'Template_Import_Prestasi_Siswa.xlsx');
   };
 
   // Buka Modal Import Excel
@@ -399,8 +606,7 @@ export default function PrestasiPage() {
       try {
         const buffer = evt.target?.result as ArrayBuffer;
         const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true });
-        
-        // Cari sheet pertama atau sheet dengan nama 'Template Prestasi'
+
         const targetSheetName = wb.SheetNames.find(n => n.toLowerCase().includes('prestasi')) || wb.SheetNames[0];
         const sheet = wb.Sheets[targetSheetName];
 
@@ -409,14 +615,24 @@ export default function PrestasiPage() {
           return;
         }
 
-        const rawRows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+        // Deteksi otomatis baris header (mendukung file dengan judul kop di baris atas seperti Google Sheet rekap)
+        const matrix: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+        const detectedHeaderRowIdx = matrix.findIndex((row) =>
+          row.some((cell) => /nama\s*(siswa|guru|staf)/i.test(String(cell || '').trim())) &&
+          row.some((cell) => /(lomba|prestasi|kejuaraan)/i.test(String(cell || '').trim()))
+        );
+
+        const rawRows: any[] = XLSX.utils.sheet_to_json(sheet, {
+          defval: '',
+          raw: false,
+          range: detectedHeaderRowIdx >= 0 ? detectedHeaderRowIdx : 0,
+        });
 
         if (!rawRows || rawRows.length === 0) {
           Swal.fire('File Kosong', 'Tidak ada data baris yang terdeteksi di sheet Excel.', 'warning');
           return;
         }
 
-        // Helper untuk mencocokkan nama kolom fleksibel
         const extractVal = (row: any, patterns: RegExp[]): string => {
           for (const p of patterns) {
             for (const key of Object.keys(row)) {
@@ -432,8 +648,10 @@ export default function PrestasiPage() {
         const previewList: ParsedPreviewRow[] = [];
 
         rawRows.forEach((row, index) => {
-          const rawNama = extractVal(row, [/^nama\s*siswa$/i, /^nama$/i, /^siswa$/i, /^peserta$/i]);
-          const rawLomba = extractVal(row, [/^nama\s*lomba$/i, /^lomba$/i, /^kejuaraan$/i, /^kegiatan$/i]);
+          const rawNama = isGuruTab
+            ? extractVal(row, [/^nama\s*guru\s*\/?\s*staf$/i, /^nama\s*guru$/i, /^guru\s*\/?\s*staf$/i, /^nama$/i])
+            : extractVal(row, [/^nama\s*siswa$/i, /^nama$/i, /^siswa$/i, /^peserta$/i]);
+          const rawLomba = extractVal(row, [/^nama\s*lomba\s*\/?\s*prestasi$/i, /^nama\s*lomba$/i, /^prestasi$/i, /^lomba$/i, /^kejuaraan$/i, /^kegiatan$/i]);
           const rawPenyelenggara = extractVal(row, [/^penyelenggara$/i, /^instansi$/i]);
           const rawPeringkat = extractVal(row, [/^peringkat$/i, /^juara$/i, /^hasil$/i]);
           const rawTingkat = extractVal(row, [/^tingkat$/i, /^level$/i]);
@@ -446,18 +664,16 @@ export default function PrestasiPage() {
           const rawEmis = extractVal(row, [/^emis/i, /^status\s*emis/i]);
           const rawNo = extractVal(row, [/^no$/i, /^nomor$/i]);
 
-          // Abaikan baris panduan atau baris kosong total
           if (!rawNama && !rawLomba && !rawPeringkat) {
             return;
           }
 
-          let finalNama = rawNama.toUpperCase();
+          let finalNama = isGuruTab ? rawNama : rawNama.toUpperCase();
           let finalKelas = rawKelas.toUpperCase();
           let finalInduk = rawInduk;
 
-          // Auto-match dengan data siswa madrasah
-          if (finalNama || finalInduk) {
-            const matchedSiswa = siswaList.find(s => 
+          if (!isGuruTab && (finalNama || finalInduk)) {
+            const matchedSiswa = siswaList.find(s =>
               (finalInduk && String(s.nis).trim() === String(finalInduk).trim()) ||
               (finalNama && s.nama.toUpperCase() === finalNama)
             );
@@ -468,35 +684,36 @@ export default function PrestasiPage() {
             }
           }
 
-          // Validasi kolom wajib
           const missingFields: string[] = [];
-          if (!finalNama) missingFields.push('Nama Siswa');
-          if (!rawLomba) missingFields.push('Nama Lomba');
-          if (!rawPeringkat) missingFields.push('Peringkat');
+          if (!finalNama) missingFields.push(isGuruTab ? 'Nama Guru/Staf' : 'Nama Siswa');
+          if (!rawLomba) missingFields.push(isGuruTab ? 'Nama Lomba/Prestasi' : 'Nama Lomba');
+          if (!isGuruTab && !rawPeringkat) missingFields.push('Peringkat');
 
+          const parsedTanggal = parseExcelDate(rawTanggal);
           const isValid = missingFields.length === 0;
 
           previewList.push({
+            kategori: activeTab,
             no: rawNo || index + 1,
-            tahun_pelajaran: rawTapel || '2026-2027',
-            tanggal: parseExcelDate(rawTanggal),
+            tahun_pelajaran: rawTapel || deriveTahunPelajaran(parsedTanggal),
+            tanggal: parsedTanggal,
             nama: finalNama,
-            kelas: finalKelas,
+            kelas: isGuruTab ? '' : finalKelas,
             nama_lomba: rawLomba.toUpperCase(),
-            penyelenggara: rawPenyelenggara.toUpperCase(),
+            penyelenggara: rawPenyelenggara,
             peringkat: rawPeringkat.toUpperCase(),
-            tingkat: normalizeTingkat(rawTingkat),
+            tingkat: normalizeTingkat(rawTingkat, isGuruTab),
             link_sertifikat: rawLink,
-            induk: finalInduk,
-            sertifikat_fisik: /ada|ya|true|v|√/i.test(rawFisik) ? 'ADA' : '',
-            emis: /ada|sudah|ya|true|v|√/i.test(rawEmis) ? '√' : '',
+            induk: isGuruTab ? '' : finalInduk,
+            sertifikat_fisik: !isGuruTab && /ada|ya|true|v|√/i.test(rawFisik) ? 'ADA' : '',
+            emis: !isGuruTab && /ada|sudah|ya|true|v|√/i.test(rawEmis) ? '√' : '',
             isValid,
             missingFields
           });
         });
 
         if (previewList.length === 0) {
-          Swal.fire('Tidak Ada Data', 'Tidak ditemukan baris data siswa yang valid pada sheet.', 'warning');
+          Swal.fire('Tidak Ada Data', 'Tidak ditemukan baris data yang valid pada sheet.', 'warning');
           setParsedPreview([]);
           return;
         }
@@ -532,13 +749,19 @@ export default function PrestasiPage() {
   const handleExecuteImport = async () => {
     const validItems = parsedPreview.filter(p => p.isValid);
     if (validItems.length === 0) {
-      Swal.fire('Data Tidak Valid', 'Tidak ada data valid yang siap diimpor. Pastikan kolom Nama Siswa, Nama Lomba, dan Peringkat terisi.', 'warning');
+      Swal.fire(
+        'Data Tidak Valid',
+        isGuruTab
+          ? 'Pastikan kolom Nama Guru/Staf dan Nama Lomba/Prestasi terisi.'
+          : 'Pastikan kolom Nama Siswa, Nama Lomba, dan Peringkat terisi.',
+        'warning'
+      );
       return;
     }
 
     const confirm = await Swal.fire({
-      title: `Impor ${validItems.length} Data Prestasi?`,
-      html: `Sistem akan menyimpan <b>${validItems.length} data prestasi</b> ke dalam database secara otomatis.`,
+      title: `Impor ${validItems.length} Data Prestasi ${isGuruTab ? 'Guru & Staf' : 'Siswa'}?`,
+      html: `Sistem akan menyimpan <b>${validItems.length} data prestasi ${isGuruTab ? 'guru & staf' : 'siswa'}</b> ke dalam database secara otomatis.`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonColor: '#0284c7',
@@ -555,6 +778,7 @@ export default function PrestasiPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bulk: true,
+          kategori: activeTab,
           items: validItems
         })
       });
@@ -590,8 +814,14 @@ export default function PrestasiPage() {
     <div className={styles.container}>
       <div className={styles.header}>
         <div>
-          <h1 className={styles.title}>Data Prestasi Siswa</h1>
-          <p className={styles.subtitle}>Kelola rekapitulasi data prestasi siswa madrasah</p>
+          <h1 className={styles.title}>
+            {isGuruTab ? 'Data Prestasi Guru & Staf' : 'Data Prestasi Siswa'}
+          </h1>
+          <p className={styles.subtitle}>
+            {isGuruTab
+              ? 'Kelola rekapitulasi prestasi, pembinaan, karya, dan sertifikat guru & staf madrasah'
+              : 'Kelola rekapitulasi data prestasi siswa madrasah'}
+          </p>
         </div>
         {isAdmin && (
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -601,9 +831,47 @@ export default function PrestasiPage() {
             <button className={styles.btnImport} onClick={handleOpenImportModal} title="Input massal dengan template Excel">
               <i className="fas fa-file-upload"></i> Import Excel
             </button>
-            <button className={styles.btnAdd} onClick={() => handleOpenModal()}>
-              <i className="fas fa-plus"></i> Tambah Prestasi
+            <button
+              className={styles.btnAdd}
+              onClick={() => handleOpenModal()}
+              style={isGuruTab ? { backgroundColor: '#059669' } : undefined}
+            >
+              <i className="fas fa-plus"></i> Tambah Prestasi {isGuruTab ? 'Guru/Staf' : 'Siswa'}
             </button>
+          </div>
+        )}
+      </div>
+
+      {/* TAB SWITCHER: PRESTASI SISWA vs PRESTASI GURU & STAF */}
+      <div className={styles.tabsBar}>
+        <div className={styles.tabsGroup}>
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'siswa' ? styles.tabBtnActive : ''}`}
+            onClick={() => handleSwitchTab('siswa')}
+          >
+            <i className="fas fa-user-graduate"></i>
+            <span>Prestasi Siswa</span>
+            <span className={styles.tabCount}>{dataSiswa.length}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'guru_staf' ? styles.tabBtnGuruActive : ''}`}
+            onClick={() => handleSwitchTab('guru_staf')}
+          >
+            <i className="fas fa-chalkboard-teacher"></i>
+            <span>Prestasi Guru &amp; Staf</span>
+            <span className={styles.tabCount}>{dataGuru.length}</span>
+          </button>
+        </div>
+
+        {isGuruTab && (
+          <div className={styles.certBadge} title="Persentase data prestasi guru/staf yang memiliki tautan sertifikat">
+            <i className="fas fa-certificate"></i>
+            <span>
+              Kelengkapan Sertifikat: {stats.withCert}/{filteredData.length} ({certPercentage}%)
+            </span>
           </div>
         )}
       </div>
@@ -660,20 +928,24 @@ export default function PrestasiPage() {
         <div className={styles.filterSection}>
           <div className={styles.searchBox}>
             <i className="fas fa-search"></i>
-            <input 
-              type="text" 
-              placeholder="Cari nama siswa atau lomba..." 
+            <input
+              type="text"
+              placeholder={
+                isGuruTab
+                  ? 'Cari nama guru/staf, prestasi, atau penyelenggara...'
+                  : 'Cari nama siswa atau lomba...'
+              }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
-          
+
           <div className={styles.filters}>
             <select value={filterTahun} onChange={e => setFilterTahun(e.target.value)} className={styles.select}>
               <option value="Semua">Semua Tahun Pelajaran</option>
               {uniqueTahun.map((t, i) => <option key={i} value={t}>{t}</option>)}
             </select>
-            
+
             <select value={filterTingkat} onChange={e => setFilterTingkat(e.target.value)} className={styles.select}>
               <option value="Semua">Semua Tingkat</option>
               {uniqueTingkat.map((t, i) => <option key={i} value={t}>{t}</option>)}
@@ -690,8 +962,8 @@ export default function PrestasiPage() {
                 <tr>
                   <th style={{ width: '40px' }}>No</th>
                   <th>Tanggal</th>
-                  <th>Siswa</th>
-                  <th>Lomba & Penyelenggara</th>
+                  <th>{isGuruTab ? 'Guru / Staf' : 'Siswa'}</th>
+                  <th>{isGuruTab ? 'Lomba / Prestasi & Penyelenggara' : 'Lomba & Penyelenggara'}</th>
                   <th>Peringkat / Tingkat</th>
                   <th style={{ width: '120px', textAlign: 'center' }}>Aksi</th>
                 </tr>
@@ -699,53 +971,101 @@ export default function PrestasiPage() {
               <tbody>
                 {filteredData.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: '#64748b' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: '#64748b' }}>
                       Tidak ada data yang sesuai filter
                     </td>
                   </tr>
                 ) : (
-                  filteredData.map((item, index) => (
-                    <tr key={item.id}>
-                      <td style={{ textAlign: 'center' }}>{index + 1}</td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{item.tahun_pelajaran}</div>
-                        <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{item.tanggal ? new Date(item.tanggal).toLocaleDateString('id-ID') : '-'}</div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{item.nama}</div>
-                        <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                          {item.kelas ? `Kelas ${item.kelas}` : '-'} {item.induk ? `• NIS: ${item.induk}` : ''}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600, color: '#0ea5e9' }}>{item.nama_lomba}</div>
-                        <div style={{ fontSize: '0.85rem' }}>{item.penyelenggara}</div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600, color: '#f59e0b' }}>{item.peringkat}</div>
-                        <div style={{ fontSize: '0.85rem' }}>{item.tingkat}</div>
-                      </td>
-                      <td>
-                        <div className={styles.actionButtons}>
-                          {item.link_sertifikat && (
-                            <a href={item.link_sertifikat} target="_blank" rel="noreferrer" className={styles.btnIcon} title="Lihat Sertifikat" style={{ color: '#3b82f6' }}>
-                              <i className="fas fa-certificate"></i>
-                            </a>
+                  filteredData.map((item, index) => {
+                    const guruJabatan = isGuruTab
+                      ? guruJabatanMap.get(String(item.nama || '').trim().toLowerCase())
+                      : '';
+                    return (
+                      <tr key={item.id ?? index}>
+                        <td style={{ textAlign: 'center' }}>{index + 1}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 600 }}>{item.tahun_pelajaran || '-'}</div>
+                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                            {item.tanggal
+                              ? new Date(item.tanggal).toLocaleDateString('id-ID', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })
+                              : '-'}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{item.nama}</div>
+                          {isGuruTab ? (
+                            <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                              {guruJabatan || 'Guru / Staf Madrasah'}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                              {item.kelas ? `Kelas ${item.kelas}` : '-'} {item.induk ? `• NIS: ${item.induk}` : ''}
+                            </div>
                           )}
-                          {isAdmin && (
-                            <>
-                              <button onClick={() => handleOpenModal(item)} className={styles.btnIcon} title="Edit" style={{ color: '#10b981' }}>
-                                <i className="fas fa-edit"></i>
-                              </button>
-                              <button onClick={() => handleDelete(item.id!)} className={styles.btnIcon} title="Hapus" style={{ color: '#ef4444' }}>
-                                <i className="fas fa-trash"></i>
-                              </button>
-                            </>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600, color: isGuruTab ? '#047857' : '#0ea5e9' }}>
+                            {item.nama_lomba}
+                          </div>
+                          <div style={{ fontSize: '0.84rem', color: '#475569' }}>
+                            {item.penyelenggara || '-'}
+                          </div>
+                        </td>
+                        <td>
+                          {item.peringkat ? (
+                            <div style={{ fontWeight: 700, color: '#d97706' }}>{item.peringkat}</div>
+                          ) : (
+                            <div style={{ fontSize: '0.78rem', color: '#94a3b8', fontStyle: 'italic' }}>
+                              {isGuruTab ? 'Apresiasi / Pembinaan' : '-'}
+                            </div>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                          <div style={{ fontSize: '0.83rem', fontWeight: 600, color: '#334155' }}>
+                            {item.tingkat || '-'}
+                          </div>
+                        </td>
+                        <td>
+                          <div className={styles.actionButtons}>
+                            {item.link_sertifikat && (
+                              <a
+                                href={item.link_sertifikat}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={styles.btnIcon}
+                                title="Lihat Sertifikat"
+                                style={{ color: '#3b82f6' }}
+                              >
+                                <i className="fas fa-certificate"></i>
+                              </a>
+                            )}
+                            {isAdmin && (
+                              <>
+                                <button
+                                  onClick={() => handleOpenModal(item)}
+                                  className={styles.btnIcon}
+                                  title="Edit"
+                                  style={{ color: '#10b981' }}
+                                >
+                                  <i className="fas fa-edit"></i>
+                                </button>
+                                <button
+                                  onClick={() => handleDelete(item.id!)}
+                                  className={styles.btnIcon}
+                                  title="Hapus"
+                                  style={{ color: '#ef4444' }}
+                                >
+                                  <i className="fas fa-trash"></i>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -758,108 +1078,193 @@ export default function PrestasiPage() {
         <div className={styles.modalOverlay} onClick={() => !isSaving && setIsModalOpen(false)}>
           <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
             <div className={styles.modalHeader}>
-              <h2>{editingData ? 'Edit Data Prestasi' : 'Tambah Prestasi Baru'}</h2>
+              <h2>
+                {editingData
+                  ? `Edit Data Prestasi ${isGuruTab ? 'Guru & Staf' : 'Siswa'}`
+                  : `Tambah Prestasi ${isGuruTab ? 'Guru & Staf' : 'Siswa'} Baru`}
+              </h2>
               <button className={styles.btnClose} onClick={() => !isSaving && setIsModalOpen(false)}>
                 <i className="fas fa-times"></i>
               </button>
             </div>
-            
+
             <form onSubmit={handleSave} className={styles.modalBody}>
               <div className={styles.formGrid}>
                 <div className={styles.formGroup}>
                   <label>Tahun Pelajaran</label>
-                  <input type="text" required value={form.tahun_pelajaran} onChange={e => setForm({...form, tahun_pelajaran: e.target.value})} />
+                  <input
+                    type="text"
+                    required
+                    value={form.tahun_pelajaran}
+                    onChange={e => setForm({ ...form, tahun_pelajaran: e.target.value })}
+                    placeholder="Contoh: 2026-2027"
+                  />
                 </div>
                 <div className={styles.formGroup}>
                   <label>Tanggal</label>
-                  <input type="date" required value={form.tanggal ? new Date(form.tanggal).toISOString().split('T')[0] : ''} onChange={e => setForm({...form, tanggal: e.target.value})} />
-                </div>
-                
-                <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
-                  <label>Nama Siswa</label>
-                  <input 
-                    type="text" 
-                    required 
-                    list="siswa-datalist"
-                    value={form.nama} 
+                  <input
+                    type="date"
+                    required
+                    value={formatDateInputValue(form.tanggal)}
                     onChange={e => {
-                      const val = e.target.value.toUpperCase();
-                      const matchedSiswa = siswaList.find(s => s.nama.toUpperCase() === val);
+                      const val = e.target.value;
                       setForm({
-                        ...form, 
-                        nama: val,
-                        kelas: matchedSiswa ? matchedSiswa.rombel : form.kelas,
-                        induk: matchedSiswa ? matchedSiswa.nis : form.induk
+                        ...form,
+                        tanggal: val,
+                        ...(!editingData && val ? { tahun_pelajaran: deriveTahunPelajaran(val) } : {}),
                       });
-                    }} 
-                    placeholder="Ketik atau pilih nama siswa..."
+                    }}
                   />
-                  <datalist id="siswa-datalist">
-                    {siswaList.map((s, i) => <option key={i} value={s.nama} />)}
-                  </datalist>
                 </div>
-                
-                <div className={styles.formGroup}>
-                  <label>Kelas</label>
-                  <input type="text" value={form.kelas} onChange={e => setForm({...form, kelas: e.target.value.toUpperCase()})} placeholder="Otomatis terisi" />
+
+                {isGuruTab ? (
+                  <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
+                    <label>Nama Guru / Staf</label>
+                    <input
+                      type="text"
+                      required
+                      list="guru-datalist"
+                      value={form.nama}
+                      onChange={e => setForm({ ...form, nama: e.target.value })}
+                      placeholder="Ketik atau pilih nama guru / staf..."
+                    />
+                    <datalist id="guru-datalist">
+                      {guruList.map((g, i) => <option key={i} value={g.nama} />)}
+                    </datalist>
+                  </div>
+                ) : (
+                  <>
+                    <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
+                      <label>Nama Siswa</label>
+                      <input
+                        type="text"
+                        required
+                        list="siswa-datalist"
+                        value={form.nama}
+                        onChange={e => {
+                          const val = e.target.value.toUpperCase();
+                          const matchedSiswa = siswaList.find(s => s.nama.toUpperCase() === val);
+                          setForm({
+                            ...form,
+                            nama: val,
+                            kelas: matchedSiswa ? matchedSiswa.rombel : form.kelas,
+                            induk: matchedSiswa ? matchedSiswa.nis : form.induk
+                          });
+                        }}
+                        placeholder="Ketik atau pilih nama siswa..."
+                      />
+                      <datalist id="siswa-datalist">
+                        {siswaList.map((s, i) => <option key={i} value={s.nama} />)}
+                      </datalist>
+                    </div>
+
+                    <div className={styles.formGroup}>
+                      <label>Kelas</label>
+                      <input
+                        type="text"
+                        value={form.kelas}
+                        onChange={e => setForm({ ...form, kelas: e.target.value.toUpperCase() })}
+                        placeholder="Otomatis terisi"
+                      />
+                    </div>
+
+                    <div className={styles.formGroup}>
+                      <label>NIS / Induk</label>
+                      <input
+                        type="text"
+                        value={form.induk}
+                        onChange={e => setForm({ ...form, induk: e.target.value })}
+                        placeholder="Nomor Induk Siswa"
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
+                  <label>{isGuruTab ? 'Nama Lomba / Prestasi' : 'Nama Lomba'}</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.nama_lomba}
+                    onChange={e => setForm({ ...form, nama_lomba: e.target.value.toUpperCase() })}
+                    placeholder={isGuruTab ? 'Contoh: PEMBIMBING MYRES TINGKAT NASIONAL / JUARA 1 ESAI GURU' : ''}
+                  />
+                </div>
+
+                <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
+                  <label>Penyelenggara {isGuruTab ? '(Opsional)' : ''}</label>
+                  <input
+                    type="text"
+                    required={!isGuruTab}
+                    value={form.penyelenggara}
+                    onChange={e => setForm({ ...form, penyelenggara: e.target.value.toUpperCase() })}
+                    placeholder="Contoh: KEMENAG RI / LP MAARIF NU"
+                  />
                 </div>
 
                 <div className={styles.formGroup}>
-                  <label>NIS / Induk</label>
-                  <input type="text" value={form.induk} onChange={e => setForm({...form, induk: e.target.value})} placeholder="Nomor Induk Siswa" />
+                  <label>Peringkat {isGuruTab ? '(Opsional)' : ''}</label>
+                  <input
+                    type="text"
+                    required={!isGuruTab}
+                    value={form.peringkat}
+                    onChange={e => setForm({ ...form, peringkat: e.target.value.toUpperCase() })}
+                    placeholder={isGuruTab ? 'Contoh: JUARA 1 / TERBAIK 3 (boleh kosong)' : 'Contoh: JUARA 1'}
+                  />
                 </div>
-                
-                <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
-                  <label>Nama Lomba</label>
-                  <input type="text" required value={form.nama_lomba} onChange={e => setForm({...form, nama_lomba: e.target.value.toUpperCase()})} />
-                </div>
-                
-                <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
-                  <label>Penyelenggara</label>
-                  <input type="text" required value={form.penyelenggara} onChange={e => setForm({...form, penyelenggara: e.target.value.toUpperCase()})} />
-                </div>
-                
-                <div className={styles.formGroup}>
-                  <label>Peringkat</label>
-                  <input type="text" required value={form.peringkat} onChange={e => setForm({...form, peringkat: e.target.value.toUpperCase()})} placeholder="Contoh: JUARA 1" />
-                </div>
-                
+
                 <div className={styles.formGroup}>
                   <label>Tingkat</label>
-                  <select value={form.tingkat} onChange={e => setForm({...form, tingkat: e.target.value})}>
+                  <select value={form.tingkat} onChange={e => setForm({ ...form, tingkat: e.target.value })}>
                     <option value="KECAMATAN">Kecamatan</option>
+                    {isGuruTab && <option value="KABUPATEN MALANG">Kabupaten Malang</option>}
+                    {isGuruTab && <option value="KOTA MALANG">Kota Malang</option>}
                     <option value="KABUPATEN/KOTA">Kabupaten/Kota</option>
                     <option value="PROVINSI">Provinsi</option>
                     <option value="NASIONAL">Nasional</option>
                     <option value="INTERNASIONAL">Internasional</option>
                   </select>
                 </div>
-                
+
                 <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
                   <label>Link Sertifikat (Drive)</label>
-                  <input type="url" value={form.link_sertifikat} onChange={e => setForm({...form, link_sertifikat: e.target.value})} placeholder="https://drive.google.com/..." />
-                </div>
-                
-                <div className={styles.formGroup}>
-                  <label>Sertifikat Fisik (Ada/Tidak)</label>
-                  <select value={form.sertifikat_fisik} onChange={e => setForm({...form, sertifikat_fisik: e.target.value})}>
-                    <option value="">Tidak Ada</option>
-                    <option value="ADA">Ada</option>
-                  </select>
+                  <input
+                    type="url"
+                    value={form.link_sertifikat}
+                    onChange={e => setForm({ ...form, link_sertifikat: e.target.value })}
+                    placeholder="https://drive.google.com/..."
+                  />
                 </div>
 
-                <div className={styles.formGroup}>
-                  <label>Status EMIS</label>
-                  <select value={form.emis} onChange={e => setForm({...form, emis: e.target.value})}>
-                    <option value="">Belum Diinput</option>
-                    <option value="√">Sudah Diinput (√)</option>
-                  </select>
-                </div>
+                {!isGuruTab && (
+                  <>
+                    <div className={styles.formGroup}>
+                      <label>Sertifikat Fisik (Ada/Tidak)</label>
+                      <select value={form.sertifikat_fisik} onChange={e => setForm({ ...form, sertifikat_fisik: e.target.value })}>
+                        <option value="">Tidak Ada</option>
+                        <option value="ADA">Ada</option>
+                      </select>
+                    </div>
+
+                    <div className={styles.formGroup}>
+                      <label>Status EMIS</label>
+                      <select value={form.emis} onChange={e => setForm({ ...form, emis: e.target.value })}>
+                        <option value="">Belum Diinput</option>
+                        <option value="√">Sudah Diinput (√)</option>
+                      </select>
+                    </div>
+                  </>
+                )}
               </div>
-              
+
               <div className={styles.modalFooter}>
                 <button type="button" className={styles.btnCancel} onClick={() => setIsModalOpen(false)}>Batal</button>
-                <button type="submit" className={styles.btnSave} disabled={isSaving}>
+                <button
+                  type="submit"
+                  className={styles.btnSave}
+                  disabled={isSaving}
+                  style={isGuruTab ? { background: '#059669' } : undefined}
+                >
                   {isSaving ? <><i className="fas fa-spinner fa-spin"></i> Menyimpan...</> : <><i className="fas fa-save"></i> Simpan Data</>}
                 </button>
               </div>
@@ -876,10 +1281,10 @@ export default function PrestasiPage() {
               <div>
                 <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <i className="fas fa-file-excel" style={{ color: '#0284c7' }}></i>
-                  Import Data Prestasi via Excel
+                  Import Data Prestasi {isGuruTab ? 'Guru & Staf' : 'Siswa'} via Excel
                 </h2>
                 <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-                  Unggah file Excel untuk menambahkan banyak data prestasi siswa sekaligus tanpa input satu per satu.
+                  Unggah file Excel untuk menambahkan banyak data prestasi {isGuruTab ? 'guru & staf' : 'siswa'} sekaligus tanpa input satu per satu.
                 </p>
               </div>
               <button className={styles.btnClose} onClick={() => !isImporting && setIsImportModalOpen(false)}>
@@ -897,8 +1302,8 @@ export default function PrestasiPage() {
                 <p style={{ margin: '0 0 12px 0', fontSize: '0.85rem', color: '#64748b' }}>
                   Gunakan format template standar agar data otomatis terbaca dan tersusun dengan rapi:
                 </p>
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   onClick={handleDownloadTemplate}
                   style={{
                     background: '#f0fdf4',
@@ -917,7 +1322,7 @@ export default function PrestasiPage() {
                   onMouseOver={e => e.currentTarget.style.background = '#dcfce7'}
                   onMouseOut={e => e.currentTarget.style.background = '#f0fdf4'}
                 >
-                  <i className="fas fa-download"></i> Unduh Template Excel (.xlsx)
+                  <i className="fas fa-download"></i> Unduh Template Excel {isGuruTab ? 'Guru/Staf' : 'Siswa'} (.xlsx)
                 </button>
               </div>
 
@@ -928,15 +1333,15 @@ export default function PrestasiPage() {
                   <span>Pilih atau Tarik File Excel yang Sudah Diisi</span>
                 </div>
 
-                <input 
-                  type="file" 
+                <input
+                  type="file"
                   ref={fileInputRef}
                   accept=".xlsx, .xls, .csv"
                   onChange={handleFileInputChange}
                   style={{ display: 'none' }}
                 />
 
-                <div 
+                <div
                   className={`${styles.dropzone} ${isDragging ? styles.dropzoneActive : ''}`}
                   onClick={() => fileInputRef.current?.click()}
                   onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
@@ -970,12 +1375,12 @@ export default function PrestasiPage() {
                         </span>
                       )}
                     </div>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       onClick={() => { setImportFile(null); setParsedPreview([]); }}
                       style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
                     >
-                      <i className="fas fa-trash"></i> Hapus & Ganti File
+                      <i className="fas fa-trash"></i> Hapus &amp; Ganti File
                     </button>
                   </div>
 
@@ -985,9 +1390,9 @@ export default function PrestasiPage() {
                         <tr>
                           <th style={{ width: '40px' }}>No</th>
                           <th>Status</th>
-                          <th>Nama Siswa</th>
-                          <th>Kelas / NIS</th>
-                          <th>Lomba</th>
+                          <th>{isGuruTab ? 'Nama Guru / Staf' : 'Nama Siswa'}</th>
+                          {!isGuruTab && <th>Kelas / NIS</th>}
+                          <th>{isGuruTab ? 'Lomba / Prestasi' : 'Lomba'}</th>
                           <th>Penyelenggara</th>
                           <th>Peringkat / Tingkat</th>
                           <th>Tanggal</th>
@@ -1009,7 +1414,7 @@ export default function PrestasiPage() {
                               )}
                             </td>
                             <td style={{ fontWeight: 600 }}>{item.nama || '-'}</td>
-                            <td>{item.kelas || '-'} {item.induk ? `(${item.induk})` : ''}</td>
+                            {!isGuruTab && <td>{item.kelas || '-'} {item.induk ? `(${item.induk})` : ''}</td>}
                             <td style={{ color: '#0284c7', fontWeight: 600 }}>{item.nama_lomba || '-'}</td>
                             <td>{item.penyelenggara || '-'}</td>
                             <td>
@@ -1024,24 +1429,24 @@ export default function PrestasiPage() {
                   </div>
 
                   <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    <i className="fas fa-info-circle" style={{ color: '#0284c7' }}></i> Baris dengan status <b>Siap Impor</b> akan dimasukkan ke dalam database. Data kelas & NIS yang cocok dengan arsip siswa madrasah otomatis dilengkapi.
+                    <i className="fas fa-info-circle" style={{ color: '#0284c7' }}></i> Baris dengan status <b>Siap Impor</b> akan dimasukkan ke dalam database Prestasi {isGuruTab ? 'Guru & Staf' : 'Siswa'}.
                   </div>
                 </div>
               )}
             </div>
 
             <div className={styles.modalFooter}>
-              <button 
-                type="button" 
-                className={styles.btnCancel} 
+              <button
+                type="button"
+                className={styles.btnCancel}
                 onClick={() => setIsImportModalOpen(false)}
                 disabled={isImporting}
               >
                 Batal
               </button>
-              <button 
-                type="button" 
-                className={styles.btnSave} 
+              <button
+                type="button"
+                className={styles.btnSave}
                 onClick={handleExecuteImport}
                 disabled={isImporting || validCount === 0}
                 style={{ background: validCount > 0 ? '#0284c7' : '#94a3b8' }}

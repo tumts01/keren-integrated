@@ -183,7 +183,7 @@ async function processBatchStudents(requestedIds: string[]) {
   const { data: prestasi } = await supabase
     .from('data_prestasi')
     .select('metadata');
-  const prestasiList = (prestasi || []).map(p => p.metadata).filter(Boolean);
+  const prestasiList = (prestasi || []).map(p => p.metadata).filter((m: any) => m && m.kategori !== 'guru_staf');
 
   // 5. Fetch Presensi in bulk
   const studentNisns = studentsData.map((s: any) => s.induk?.['NISN']).filter(Boolean);

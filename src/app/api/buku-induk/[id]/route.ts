@@ -220,7 +220,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!prestasiError && prestasi) {
       prestasiList = prestasi
         .map(p => p.metadata)
-        .filter(m => m && (m.nama === nama || m.induk === nis));
+        .filter(m => m && m.kategori !== 'guru_staf' && (m.nama === nama || m.induk === nis));
     }
 
     // 4. Fetch Presensi

@@ -23,8 +23,9 @@ export async function GET(request: Request) {
 
     if (error) throw error;
 
-    // Filter by student NIS or Nama
+    // Filter by student NIS or Nama (kecualikan data prestasi guru_staf)
     const matched = (data || [])
+      .filter(row => row.metadata?.kategori !== 'guru_staf')
       .map(row => ({
         id: row.id,
         no: row.metadata?.no || '',

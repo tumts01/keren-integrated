@@ -149,7 +149,7 @@ export async function GET(request: Request, context: { params: Promise<{ kelas: 
       
     let prestasiList: any[] = [];
     if (!prestasiError && prestasi) {
-      prestasiList = prestasi.map(p => p.metadata).filter(Boolean);
+      prestasiList = prestasi.map(p => p.metadata).filter((m: any) => m && m.kategori !== 'guru_staf');
     }
 
     // 3.5. Fetch Presensi for these students
