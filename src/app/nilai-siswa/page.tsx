@@ -912,7 +912,29 @@ export default function NilaiSiswaPage() {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-  const generateRaporHtml = (s: PKStudentRow) => {
+  const fetchImageAsDataUrl = async (url: string): Promise<string> => {
+    const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
+    const fullUrl = url.startsWith('http') ? url : `${originUrl}${url}`;
+    try {
+      const res = await fetch(fullUrl, { credentials: 'include' });
+      if (!res.ok) return fullUrl;
+      const blob = await res.blob();
+      return await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : fullUrl);
+        reader.onerror = () => resolve(fullUrl);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return fullUrl;
+    }
+  };
+
+  const generateRaporHtml = (
+    s: PKStudentRow,
+    logoSrc = '/logo.png',
+    ttdKamadSrc = '/api/assets/ttd-kamad'
+  ) => {
     const katDef = PK_CATEGORY_MAP[kategori];
     const walasName = waliKelas || profile?.nama || '........................................';
 
@@ -951,18 +973,19 @@ export default function NilaiSiswaPage() {
     return `
       <div class="rapor-page" style="font-family: 'Times New Roman', Times, serif; padding: 15px 25px; color: #000; page-break-after: always; max-width: 820px; margin: 0 auto; background: #fff;">
         <!-- KOP MADRASAH -->
-        <table style="width: 100%; border-bottom: 3px solid #000; margin-bottom: 12px; padding-bottom: 8px;">
+        <table style="width: 100%; border-bottom: 3px solid #000; margin-bottom: 12px; padding-bottom: 8px; border-collapse: collapse;">
           <tr>
-            <td style="width: 75px; text-align: center; vertical-align: middle;">
-              <img src="/logo.png" alt="Logo" style="width: 65px; height: 65px; object-fit: contain;" onerror="this.style.display='none'" />
+            <td style="width: 78px; text-align: center; vertical-align: middle; padding-bottom: 6px;">
+              <img src="${logoSrc}" alt="Logo Madrasah" style="width: 68px; height: 68px; object-fit: contain; display: block; margin: 0 auto;" />
             </td>
-            <td style="text-align: center; vertical-align: middle;">
+            <td style="text-align: center; vertical-align: middle; padding-bottom: 6px;">
               <div style="font-size: 14pt; font-weight: bold; text-transform: uppercase;">MADRASAH TSANAWIYAH ALMAARIF 01 SINGOSARI</div>
               <div style="font-size: 11pt; font-weight: bold; margin: 2px 0;">PROGRAM KHUSUS (UNGGULAN &amp; MINAT BAKAT)</div>
               <div style="font-size: 9pt; color: #222;">
                 Jl. Masjid No. 33 Singosari, Kab. Malang 65153 &nbsp;|&nbsp; Telp. 0341-458355
               </div>
             </td>
+            <td style="width: 78px; padding-bottom: 6px;"></td>
           </tr>
         </table>
 
@@ -1042,9 +1065,12 @@ export default function NilaiSiswaPage() {
             </td>
           </tr>
           <tr>
-            <td colspan="2" style="padding-top: 22px; vertical-align: top; text-align: center;">
+            <td colspan="2" style="padding-top: 18px; vertical-align: top; text-align: center;">
               Mengetahui,<br/>
-              Kepala Madrasah<br/><br/><br/><br/><br/>
+              Kepala Madrasah
+              <div style="height: 76px; display: flex; align-items: center; justify-content: center; margin: 2px 0 -4px 0;">
+                <img src="${ttdKamadSrc}" alt="TTD Kepala Madrasah" style="max-height: 80px; max-width: 160px; object-fit: contain; mix-blend-mode: multiply;" />
+              </div>
               <b><u>Dwi Retno Palupi, M.Pd.</u></b>
             </td>
           </tr>
@@ -1053,44 +1079,55 @@ export default function NilaiSiswaPage() {
     `;
   };
 
-  const doPrint = (contentHtml: string, title: string) => {
+  const doPrint = async (targetStudents: PKStudentRow[], title: string) => {
     const printWin = window.open('', '_blank', 'width=920,height=720');
     if (!printWin) {
       Swal.fire('Pop-up Diblokir', 'Izinkan pop-up browser untuk mencetak rapor.', 'warning');
       return;
     }
+
+    const [logoSrc, ttdKamadSrc] = await Promise.all([
+      fetchImageAsDataUrl('/logo.png'),
+      fetchImageAsDataUrl('/api/assets/ttd-kamad'),
+    ]);
+
+    const contentHtml = targetStudents.map((s) => generateRaporHtml(s, logoSrc, ttdKamadSrc)).join('');
+
     printWin.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>${title}</title>
+          <title>${escapeHtmlStr(title)}</title>
           <style>
             @page { size: A4 portrait; margin: 12mm; }
-            body { margin: 0; padding: 0; background: #fff; }
+            body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             @media print {
               .rapor-page { page-break-after: always; }
               .rapor-page:last-child { page-break-after: auto; }
             }
           </style>
         </head>
-        <body>${contentHtml}</body>
+        <body>
+          ${contentHtml}
+          <script>
+            window.addEventListener('load', function() {
+              setTimeout(function() { window.print(); }, 250);
+            });
+          </script>
+        </body>
       </html>
     `);
     printWin.document.close();
     printWin.focus();
-    setTimeout(() => {
-      printWin.print();
-    }, 350);
   };
 
   const handlePrintAll = () => {
     if (students.length === 0) return;
-    const allHtml = students.map((s) => generateRaporHtml(s)).join('');
-    doPrint(allHtml, `Rapor PK ${kelas} - ${kategori} (${semester} ${tahunAjaran})`);
+    void doPrint(students, `Rapor PK ${kelas} - ${kategori} (${semester} ${tahunAjaran})`);
   };
 
   const handlePrintSingle = (s: PKStudentRow) => {
-    doPrint(generateRaporHtml(s), `Rapor PK - ${s.nama}`);
+    void doPrint([s], `Rapor PK - ${s.nama}`);
   };
 
   const totalPendingDirty = Object.values(dirtyCells).filter(Boolean).length;
