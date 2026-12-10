@@ -1516,17 +1516,41 @@ export default function EcoPoinPage() {
                   {/* Catalog & Checkout Grid */}
                   <div className={styles.splitGrid} style={{ gridTemplateColumns: '1fr 340px' }}>
                     <div className={styles.card}>
-                      <h3 className={styles.cardTitle}>
-                        <i className="fas fa-shopping-basket" style={{ color: '#059669' }}></i>
-                        Pilih Alat Tulis Koperasi untuk Ditukar
-                      </h3>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+                        <h3 className={styles.cardTitle} style={{ margin: 0 }}>
+                          <i className="fas fa-shopping-basket" style={{ color: '#059669' }}></i>
+                          Pilih Alat Tulis Koperasi untuk Ditukar
+                        </h3>
+                        <span
+                          style={{
+                            background: '#ecfdf5',
+                            color: '#065f46',
+                            border: '1px solid #a7f3d0',
+                            padding: '4px 12px',
+                            borderRadius: '999px',
+                            fontSize: '0.78rem',
+                            fontWeight: 800,
+                          }}
+                        >
+                          Sisa Poin Bisa Dipakai: {Math.max(0, selectedKopStats.saldoPoin - totalCartPoin)} Poin
+                        </span>
+                      </div>
                       <div className={styles.catalogGrid}>
                         {config.katalog.map((item) => {
                           const qty = cartQty[item.id] || 0;
+                          const remainingPoin = selectedKopStats.saldoPoin - totalCartPoin;
+                          const canAffordOneMore = remainingPoin >= item.hargaPoin;
+                          const isUnavailable = qty === 0 && !canAffordOneMore;
+
                           return (
                             <div
                               key={item.id}
                               className={`${styles.catalogCard} ${qty > 0 ? styles.catalogCardSelected : ''}`}
+                              style={
+                                isUnavailable
+                                  ? { opacity: 0.52, background: '#f8fafc', borderColor: '#e2e8f0' }
+                                  : undefined
+                              }
                             >
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <div
@@ -1534,8 +1558,8 @@ export default function EcoPoinPage() {
                                     width: '42px',
                                     height: '42px',
                                     borderRadius: '12px',
-                                    background: qty > 0 ? '#059669' : '#ecfdf5',
-                                    color: qty > 0 ? '#ffffff' : '#059669',
+                                    background: qty > 0 ? '#059669' : isUnavailable ? '#e2e8f0' : '#ecfdf5',
+                                    color: qty > 0 ? '#ffffff' : isUnavailable ? '#94a3b8' : '#059669',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -1546,8 +1570,8 @@ export default function EcoPoinPage() {
                                 </div>
                                 <span
                                   style={{
-                                    background: '#fef3c7',
-                                    color: '#92400e',
+                                    background: isUnavailable ? '#f1f5f9' : '#fef3c7',
+                                    color: isUnavailable ? '#64748b' : '#92400e',
                                     padding: '4px 10px',
                                     borderRadius: '999px',
                                     fontSize: '0.8rem',
@@ -1558,9 +1582,17 @@ export default function EcoPoinPage() {
                                 </span>
                               </div>
                               <div>
-                                <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0f172a' }}>{item.nama}</div>
+                                <div style={{ fontWeight: 800, fontSize: '0.96rem', color: isUnavailable ? '#64748b' : '#0f172a' }}>
+                                  {item.nama}
+                                </div>
                                 {item.deskripsi && (
                                   <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>{item.deskripsi}</div>
+                                )}
+                                {isUnavailable && (
+                                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626', marginTop: '4px' }}>
+                                    <i className="fas fa-lock" style={{ marginRight: '4px' }}></i>
+                                    Sisa poin tidak cukup
+                                  </div>
                                 )}
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '6px' }}>
@@ -1586,24 +1618,27 @@ export default function EcoPoinPage() {
                                 >
                                   −
                                 </button>
-                                <span style={{ fontWeight: 900, fontSize: '1.05rem', color: '#065f46' }}>{qty}</span>
+                                <span style={{ fontWeight: 900, fontSize: '1.05rem', color: isUnavailable ? '#94a3b8' : '#065f46' }}>{qty}</span>
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  disabled={!canAffordOneMore}
+                                  title={canAffordOneMore ? `Tambah ${item.nama}` : `Sisa poin (${remainingPoin}) tidak mencukupi`}
+                                  onClick={() => {
+                                    if (!canAffordOneMore) return;
                                     setCartQty((prev) => ({
                                       ...prev,
                                       [item.id]: (prev[item.id] || 0) + 1,
-                                    }))
-                                  }
+                                    }));
+                                  }}
                                   style={{
                                     width: '34px',
                                     height: '34px',
                                     borderRadius: '8px',
                                     border: 'none',
-                                    background: '#059669',
-                                    color: '#ffffff',
+                                    background: canAffordOneMore ? '#059669' : '#cbd5e1',
+                                    color: canAffordOneMore ? '#ffffff' : '#64748b',
                                     fontWeight: 800,
-                                    cursor: 'pointer',
+                                    cursor: canAffordOneMore ? 'pointer' : 'not-allowed',
                                   }}
                                 >
                                   +
