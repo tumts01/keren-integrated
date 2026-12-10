@@ -151,3 +151,21 @@ export function isSensitiveStaffRole(role: string | undefined | null): boolean {
   const r = (role || '').trim().toLowerCase();
   return r === 'admin' || r === 'pimpinan' || r === 'bendahara' || r === 'sekretaris';
 }
+
+export function isKaBendaharaJabatan(jabatan: string | undefined | null): boolean {
+  const j = (jabatan || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return (
+    j.includes('ka. bendahara') ||
+    j.includes('ka bendahara') ||
+    j.includes('kepala bendahara')
+  );
+}
+
+export function canAccessSpmbPembayaran(
+  user: { role?: string | null; jabatan?: string | null } | null | undefined
+): boolean {
+  if (!user) return false;
+  const role = (user.role || '').trim().toLowerCase();
+  if (role === 'admin' || role.includes('admin') || role === 'pimpinan') return true;
+  return isKaBendaharaJabatan(user.jabatan);
+}

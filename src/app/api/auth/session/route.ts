@@ -39,6 +39,21 @@ export async function GET(req: Request) {
     const role = userRow.role || userRow.metadata?.['Role'] || session.role || 'GTK';
     const whatsapp = userRow.metadata?.['Whatsapp'] || '';
     const foto = userRow.metadata?.['Foto'] || userRow.metadata?.['foto'] || '';
+    let jabatan = String(userRow.metadata?.['Jabatan'] || userRow.metadata?.['jabatan'] || '').trim();
+    if (!jabatan && nama) {
+      try {
+        const { data: guruRows } = await supabase
+          .from('data_guru')
+          .select('nama, metadata')
+          .ilike('nama', nama.trim().replace(/[\\%_]/g, '\\$&'));
+        const matchedGuru = (guruRows || []).find(
+          (g: any) => String(g.nama || '').trim().toLowerCase() === nama.trim().toLowerCase()
+        ) || guruRows?.[0];
+        if (matchedGuru) {
+          jabatan = String(matchedGuru.metadata?.['Jabatan'] || matchedGuru.metadata?.['jabatan'] || '').trim();
+        }
+      } catch {}
+    }
     const hasPin = Boolean(userRow.metadata?.['PIN_HASH'] || userRow.metadata?.['PIN']);
     // Seluruh Guru & Staf wajib membuat PIN 6 digit pribadi jika belum memiliki PIN
     const needPinSetup = !hasPin;
@@ -51,6 +66,7 @@ export async function GET(req: Request) {
           nama,
           username,
           role,
+          jabatan,
           whatsapp,
           foto,
           hasPin,

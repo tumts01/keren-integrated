@@ -13,6 +13,7 @@ import ModalPenerimaanMassal, { TargetSourceMode } from '../components/ModalPene
 import ModalExportExcelSpmb, { exportSpmbRowsToExcel } from '../components/ModalExportExcelSpmb';
 import MonitoringSpmb, { getApplicantLocation, CANONICAL_NPSN_MAP, inferNpsnFromName } from '../components/MonitoringSpmb';
 import LoadingScreen from '@/components/LoadingScreen';
+import { canAccessSpmbPembayaran } from '@/lib/auth-session';
 
 export default function RekapSpmb() {
   const router = useRouter();
@@ -27,6 +28,7 @@ export default function RekapSpmb() {
   const [viewerTitle, setViewerTitle] = useState('');
   
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canAccessPembayaran, setCanAccessPembayaran] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [showPengumumanModal, setShowPengumumanModal] = useState(false);
   const [showDaftarUlangModal, setShowDaftarUlangModal] = useState(false);
@@ -719,26 +721,33 @@ export default function RekapSpmb() {
   };
 
   useEffect(() => {
-    const userStr = localStorage.getItem('keren_user_data');
-    if (!userStr) {
-      router.replace('/');
-      return;
-    }
-    try {
-      const user = JSON.parse(userStr);
-      if (user) {
-        const role = (user.role || '').toLowerCase();
-        setIsAdmin(role === 'admin' || role.includes('admin'));
-        setIsAuthorized(true);
-      } else {
+    const syncAccess = () => {
+      const userStr = localStorage.getItem('keren_user_data');
+      if (!userStr) {
         router.replace('/');
-        return;
+        return false;
       }
-    } catch (e) {
-      console.error(e);
-      router.replace('/');
-      return;
-    }
+      try {
+        const user = JSON.parse(userStr);
+        if (user) {
+          const role = (user.role || '').toLowerCase();
+          setIsAdmin(role === 'admin' || role.includes('admin'));
+          setCanAccessPembayaran(canAccessSpmbPembayaran(user));
+          setIsAuthorized(true);
+          return true;
+        } else {
+          router.replace('/');
+          return false;
+        }
+      } catch (e) {
+        console.error(e);
+        router.replace('/');
+        return false;
+      }
+    };
+
+    if (!syncAccess()) return;
+    window.addEventListener('keren_user_updated', syncAccess);
 
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
@@ -749,6 +758,7 @@ export default function RekapSpmb() {
     }
 
     fetchData();
+    return () => window.removeEventListener('keren_user_updated', syncAccess);
   }, [router]);
 
   const fetchData = async () => {
@@ -984,7 +994,7 @@ export default function RekapSpmb() {
         >
           <i className="fas fa-layer-group"></i> Pemetaan Kelas
         </Link>
-        {isAdmin && (
+        {canAccessPembayaran && (
           <Link
             href="/spmb/pembayaran"
             style={{
@@ -1340,7 +1350,7 @@ export default function RekapSpmb() {
             </select>
           </div>
 
-          {isAdmin && (
+          {canAccessPembayaran && (
             <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
               <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>
                 Pembayaran &amp; DPP

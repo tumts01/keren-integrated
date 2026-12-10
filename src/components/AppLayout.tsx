@@ -46,6 +46,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         if (!cancelled && sessionData?.authenticated && sessionData?.user) {
           localStorage.setItem('keren_user_data', JSON.stringify(sessionData.user));
           try { localStorage.setItem('keren_app_preference', 'guru'); } catch {}
+          window.dispatchEvent(new Event('keren_user_updated'));
           setUser(sessionData.user);
           setAuthChecked(true);
           return;
@@ -65,6 +66,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
             if (!cancelled && upgData?.success && upgData?.user) {
               localStorage.setItem('keren_user_data', JSON.stringify(upgData.user));
+              window.dispatchEvent(new Event('keren_user_updated'));
               setUser(upgData.user);
               setAuthChecked(true);
               return;

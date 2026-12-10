@@ -5,38 +5,44 @@ import Link from 'next/link';
 import styles from '../rekap/Rekap.module.css';
 import MonitoringSpmb from '../components/MonitoringSpmb';
 import LoadingScreen from '@/components/LoadingScreen';
+import { canAccessSpmbPembayaran } from '@/lib/auth-session';
 
 export default function PemantauanSpmbPage() {
   const router = useRouter();
   const [isAuthorized, setIsAuthorized] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [canAccessPembayaran, setCanAccessPembayaran] = useState(false);
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const userStr = localStorage.getItem('keren_user_data');
-    if (!userStr) {
-      router.replace('/');
-      return;
-    }
-    try {
-      const user = JSON.parse(userStr);
-      if (user) {
-        const role = (user.role || '').toLowerCase();
-        setIsAdmin(role === 'admin' || role.includes('admin') || role === 'pimpinan');
-        setIsAuthorized(true);
-      } else {
+    const syncAccess = () => {
+      const userStr = localStorage.getItem('keren_user_data');
+      if (!userStr) {
         router.replace('/');
-        return;
+        return false;
       }
-    } catch (e) {
-      console.error(e);
-      router.replace('/');
-      return;
-    }
+      try {
+        const user = JSON.parse(userStr);
+        if (user) {
+          setCanAccessPembayaran(canAccessSpmbPembayaran(user));
+          setIsAuthorized(true);
+          return true;
+        } else {
+          router.replace('/');
+          return false;
+        }
+      } catch (e) {
+        console.error(e);
+        router.replace('/');
+        return false;
+      }
+    };
 
+    if (!syncAccess()) return;
+    window.addEventListener('keren_user_updated', syncAccess);
     fetchData();
+    return () => window.removeEventListener('keren_user_updated', syncAccess);
   }, [router]);
 
   const fetchData = async () => {
@@ -182,7 +188,7 @@ export default function PemantauanSpmbPage() {
         >
           <i className="fas fa-layer-group"></i> Pemetaan Kelas
         </Link>
-        {isAdmin && (
+        {canAccessPembayaran && (
           <Link
             href="/spmb/pembayaran"
             style={{

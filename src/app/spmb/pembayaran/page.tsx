@@ -6,6 +6,7 @@ import Link from 'next/link';
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
 import LoadingScreen from '@/components/LoadingScreen';
+import { canAccessSpmbPembayaran } from '@/lib/auth-session';
 import ModalDaftarUlang from '../components/ModalDaftarUlang';
 import ModalCetakStrukPos80 from '../components/ModalCetakStrukPos80';
 import ModalAturSebaranDpp from '../components/ModalAturSebaranDpp';
@@ -62,27 +63,30 @@ export default function PembayaranSpmbPage() {
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   const [viewerTitle, setViewerTitle] = useState('');
 
-  // 1. Auth & Admin check
+  // 1. Auth & Admin / Ka. Bendahara check
   useEffect(() => {
-    const userStr = localStorage.getItem('keren_user_data');
-    if (!userStr) {
-      router.replace('/');
-      return;
-    }
-    try {
-      const user = JSON.parse(userStr);
-      if (user) {
-        const role = (user.role || '').toLowerCase();
-        const adminAllowed = role === 'admin' || role.includes('admin') || role === 'pimpinan';
-        setIsAdmin(adminAllowed);
-        setIsAuthorized(true);
-      } else {
+    const syncAccess = () => {
+      const userStr = localStorage.getItem('keren_user_data');
+      if (!userStr) {
+        router.replace('/');
+        return;
+      }
+      try {
+        const user = JSON.parse(userStr);
+        if (user) {
+          setIsAdmin(canAccessSpmbPembayaran(user));
+          setIsAuthorized(true);
+        } else {
+          router.replace('/');
+        }
+      } catch (e) {
+        console.error(e);
         router.replace('/');
       }
-    } catch (e) {
-      console.error(e);
-      router.replace('/');
-    }
+    };
+    syncAccess();
+    window.addEventListener('keren_user_updated', syncAccess);
+    return () => window.removeEventListener('keren_user_updated', syncAccess);
   }, [router]);
 
   // 2. Fetch Data SPMB & Config Sebaran DPP
@@ -446,10 +450,10 @@ export default function PembayaranSpmbPage() {
             <i className="fas fa-lock"></i>
           </div>
           <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#1e293b', marginBottom: '8px' }}>
-            Akses Khusus Admin SPMB
+            Akses Khusus Admin &amp; Ka. Bendahara
           </h2>
           <p style={{ color: '#64748b', fontSize: '14px', lineHeight: 1.6, marginBottom: '24px' }}>
-            Menu Pembayaran SPMB hanya dapat diakses oleh Administrator dan Bendahara Madrasah.
+            Menu Pembayaran SPMB hanya dapat diakses oleh Administrator dan Guru dengan jabatan Ka. Bendahara.
           </p>
           <Link
             href="/spmb/rekap"

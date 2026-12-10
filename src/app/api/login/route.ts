@@ -126,6 +126,21 @@ export async function POST(request: Request) {
     const resolvedUsername = userRow.username || userRow.metadata?.['Username'] || cleanUser;
     const role = userRow.role || userRow.metadata?.['Role'] || 'GTK';
     const rawFoto = userRow.metadata?.['Foto'] || userRow.metadata?.['foto'] || '';
+    let jabatan = String(userRow.metadata?.['Jabatan'] || userRow.metadata?.['jabatan'] || '').trim();
+    if (!jabatan && nama) {
+      try {
+        const { data: guruRows } = await supabase
+          .from('data_guru')
+          .select('nama, metadata')
+          .ilike('nama', nama.trim().replace(/[\\%_]/g, '\\$&'));
+        const matchedGuru = (guruRows || []).find(
+          (g: any) => String(g.nama || '').trim().toLowerCase() === nama.trim().toLowerCase()
+        ) || guruRows?.[0];
+        if (matchedGuru) {
+          jabatan = String(matchedGuru.metadata?.['Jabatan'] || matchedGuru.metadata?.['jabatan'] || '').trim();
+        }
+      } catch {}
+    }
     // Seluruh Guru & Staf yang belum punya PIN akan disambut pop-up pembuatan PIN 6 digit
     const needPinSetup = !hasPin;
 
@@ -146,6 +161,7 @@ export async function POST(request: Request) {
         nama,
         username: resolvedUsername,
         role,
+        jabatan,
         whatsapp: userRow.metadata?.['Whatsapp'] || '',
         hasPin,
         pinVerified: true,

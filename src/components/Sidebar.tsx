@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import styles from './Sidebar.module.css';
+import { canAccessSpmbPembayaran } from '@/lib/auth-session';
 
 type SubMenuItem = {
   name: string;
@@ -31,6 +32,7 @@ export default function Sidebar() {
   const isCollapsed = isPinnedCollapsed && !(isHovered && isDesktop);
   const [userRole, setUserRole] = useState<string>('');
   const [userName, setUserName] = useState<string>('');
+  const [userJabatan, setUserJabatan] = useState<string>('');
   const [hasNewPengumuman, setHasNewPengumuman] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -75,6 +77,7 @@ export default function Sidebar() {
   const isAdmin = userRole.toLowerCase() === 'admin' || userRole.toLowerCase() === 'pimpinan';
   const isIzzatul = userName.toLowerCase().includes('izzatul ulfa');
   const showKeuangan = isAdmin || isIzzatul;
+  const showSpmbPembayaran = canAccessSpmbPembayaran({ role: userRole, jabatan: userJabatan });
 
   const menuCategories: MenuCategory[] = [
     {
@@ -159,7 +162,7 @@ export default function Sidebar() {
             { name: 'Rekap Data Siswa', path: '/spmb/rekap' },
             { name: 'Pemantauan Input', path: '/spmb/pemantauan' },
             { name: 'Pemetaan Kelas', path: '/spmb/pemetaan-kelas' },
-            ...(isAdmin ? [{ name: 'Pembayaran', path: '/spmb/pembayaran' }] : [])
+            ...(showSpmbPembayaran ? [{ name: 'Pembayaran', path: '/spmb/pembayaran' }] : [])
           ]
         },
         ...(isAdmin ? [
@@ -240,16 +243,22 @@ export default function Sidebar() {
       } catch(e){}
     }
 
-    const storedUser = localStorage.getItem('keren_user_data');
-    if (storedUser) {
-      try {
-        const parsedUser = JSON.parse(storedUser);
-        setUserRole(parsedUser.role || parsedUser.role || '');
-        setUserName(parsedUser.nama || localStorage.getItem('username') || '');
-      } catch(e){}
-    } else {
-      setUserName(localStorage.getItem('username') || '');
-    }
+    const syncUserFromStorage = () => {
+      const storedUser = localStorage.getItem('keren_user_data');
+      if (storedUser) {
+        try {
+          const parsedUser = JSON.parse(storedUser);
+          setUserRole(parsedUser.role || '');
+          setUserName(parsedUser.nama || localStorage.getItem('username') || '');
+          setUserJabatan(parsedUser.jabatan || '');
+        } catch(e){}
+      } else {
+        setUserName(localStorage.getItem('username') || '');
+        setUserJabatan('');
+      }
+    };
+    syncUserFromStorage();
+    window.addEventListener('keren_user_updated', syncUserFromStorage);
 
     const savedCollapse = localStorage.getItem('sidebar_is_pinned_collapsed');
     if (savedCollapse !== null) {
@@ -259,7 +268,10 @@ export default function Sidebar() {
       }
     }
 
-    return () => window.removeEventListener('resize', checkViewport);
+    return () => {
+      window.removeEventListener('resize', checkViewport);
+      window.removeEventListener('keren_user_updated', syncUserFromStorage);
+    };
   }, []);
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
 import styles from '../rekap/Rekap.module.css';
 import LoadingScreen from '@/components/LoadingScreen';
+import { canAccessSpmbPembayaran } from '@/lib/auth-session';
 
 export const KELAS_PROGRAM_KHUSUS = [
   'Agama Tahfidh',
@@ -147,6 +148,7 @@ export default function PemetaanKelasPage() {
   const router = useRouter();
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canAccessPembayaran, setCanAccessPembayaran] = useState(false);
   const [students, setStudents] = useState<CalonSiswaSPMB[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -185,25 +187,32 @@ export default function PemetaanKelasPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const userStr = localStorage.getItem('keren_user_data');
-    if (!userStr) {
-      router.replace('/');
-      return;
-    }
-    try {
-      const user = JSON.parse(userStr);
-      if (!user) {
+    const syncAccess = () => {
+      const userStr = localStorage.getItem('keren_user_data');
+      if (!userStr) {
         router.replace('/');
-        return;
+        return false;
       }
-      const role = (user.role || '').toLowerCase();
-      setIsAdmin(role === 'admin' || role.includes('admin') || role === 'pimpinan');
-      setIsAuthorized(true);
-    } catch (e) {
-      router.replace('/');
-      return;
-    }
+      try {
+        const user = JSON.parse(userStr);
+        if (!user) {
+          router.replace('/');
+          return false;
+        }
+        const role = (user.role || '').toLowerCase();
+        setIsAdmin(role === 'admin' || role.includes('admin') || role === 'pimpinan');
+        setCanAccessPembayaran(canAccessSpmbPembayaran(user));
+        setIsAuthorized(true);
+        return true;
+      } catch (e) {
+        router.replace('/');
+        return false;
+      }
+    };
+    if (!syncAccess()) return;
+    window.addEventListener('keren_user_updated', syncAccess);
     fetchData();
+    return () => window.removeEventListener('keren_user_updated', syncAccess);
   }, [router]);
 
   const fetchData = async () => {
@@ -1289,7 +1298,7 @@ export default function PemetaanKelasPage() {
         >
           <i className="fas fa-layer-group"></i> Pemetaan Kelas
         </div>
-        {isAdmin && (
+        {canAccessPembayaran && (
           <Link
             href="/spmb/pembayaran"
             style={{
