@@ -764,6 +764,197 @@ export default function PenilaianDiriPage() {
     );
   };
 
+  const getAngkatanFromKelas = (kelasRaw: string): '7' | '8' | '9' | null => {
+    const k = String(kelasRaw || '').trim().toUpperCase();
+    if (/^7\b|^7[A-Z0-9]|^VII\b/.test(k)) return '7';
+    if (/^8\b|^8[A-Z0-9]|^VIII\b/.test(k)) return '8';
+    if (/^9\b|^9[A-Z0-9]|^IX\b/.test(k)) return '9';
+    return null;
+  };
+
+  const handleExportTopKarakterPerAngkatan = async () => {
+    if (rekapData.length === 0) {
+      Swal.fire('Data Kosong', 'Belum ada data rekapitulasi poin untuk diekspor.', 'info');
+      return;
+    }
+
+    try {
+      const XLSX = await import('xlsx');
+      const angkatanList: Array<{ key: '7' | '8' | '9'; label: string }> = [
+        { key: '7', label: 'Kelas 7' },
+        { key: '8', label: 'Kelas 8' },
+        { key: '9', label: 'Kelas 9' },
+      ];
+
+      const groupedByAngkatan: Record<'7' | '8' | '9', RekapSiswaCert[]> = {
+        '7': [],
+        '8': [],
+        '9': [],
+      };
+
+      for (const siswa of sortedRekapData) {
+        const ang = getAngkatanFromKelas(siswa.kelas);
+        if (ang) groupedByAngkatan[ang].push(siswa);
+      }
+
+      const listRows: any[] = [];
+      const matrixRows: any[] = [];
+      const top3Rows: any[] = [];
+
+      const winnerMap: Record<string, {
+        winner: RekapSiswaCert | null;
+        point: number;
+        tied: RekapSiswaCert[];
+        top3: Array<{ student: RekapSiswaCert; point: number }>;
+      }> = {};
+
+      for (const ang of angkatanList) {
+        const pool = groupedByAngkatan[ang.key];
+        for (const trait of TRAITS) {
+          const ranked = pool
+            .map((s) => ({
+              student: s,
+              point: Number(s.scores?.[trait.id] || 0),
+            }))
+            .sort((a, b) => {
+              if (b.point !== a.point) return b.point - a.point;
+              if ((b.student.total || 0) !== (a.student.total || 0)) {
+                return (b.student.total || 0) - (a.student.total || 0);
+              }
+              return (a.student.nama || '').localeCompare(b.student.nama || '', 'id');
+            });
+
+          const maxPoint = ranked.length > 0 ? ranked[0].point : 0;
+          const tied = maxPoint > 0 ? ranked.filter((r) => r.point === maxPoint).map((r) => r.student) : [];
+          const winner = maxPoint > 0 ? ranked[0].student : null;
+          const top3 = ranked.filter((r) => r.point > 0).slice(0, 3);
+
+          winnerMap[`${ang.key}__${trait.id}`] = { winner, point: maxPoint, tied, top3 };
+
+          let ket = '';
+          if (!winner) {
+            ket = 'Belum ada poin';
+          } else if (tied.length > 1) {
+            const others = tied
+              .slice(1)
+              .map((s) => `${s.nama} (${s.kelas})`)
+              .join(', ');
+            ket = `Seri poin ${maxPoint} (${tied.length} siswa) - diurutkan berdasar Total Poin. Seri dgn: ${others}`;
+          }
+
+          listRows.push({
+            No: listRows.length + 1,
+            Angkatan: ang.label,
+            'Kategori Karakter': trait.label,
+            'Nama Siswa': winner ? winner.nama : '-',
+            NISN: winner ? String(winner.nisn || '-') : '-',
+            Kelas: winner ? winner.kelas : '-',
+            'Poin Karakter': maxPoint,
+            'Total Poin': winner ? Number(winner.total || 0) : 0,
+            Keterangan: ket,
+          });
+
+          if (top3.length === 0) {
+            top3Rows.push({
+              Angkatan: ang.label,
+              'Kategori Karakter': trait.label,
+              Peringkat: '-',
+              'Nama Siswa': '-',
+              NISN: '-',
+              Kelas: '-',
+              'Poin Karakter': 0,
+              'Total Poin': 0,
+            });
+          } else {
+            top3.forEach((entry, rankIdx) => {
+              top3Rows.push({
+                Angkatan: ang.label,
+                'Kategori Karakter': trait.label,
+                Peringkat: rankIdx + 1,
+                'Nama Siswa': entry.student.nama,
+                NISN: String(entry.student.nisn || '-'),
+                Kelas: entry.student.kelas,
+                'Poin Karakter': entry.point,
+                'Total Poin': Number(entry.student.total || 0),
+              });
+            });
+          }
+        }
+      }
+
+      TRAITS.forEach((trait, idx) => {
+        const w7 = winnerMap[`7__${trait.id}`];
+        const w8 = winnerMap[`8__${trait.id}`];
+        const w9 = winnerMap[`9__${trait.id}`];
+
+        const fmtWinner = (res?: typeof w7) => {
+          if (!res || !res.winner) return '-';
+          const base = `${res.winner.nama} (${res.winner.kelas})`;
+          return res.tied.length > 1 ? `${base} [Seri ${res.tied.length}]` : base;
+        };
+
+        matrixRows.push({
+          No: idx + 1,
+          'Kategori Karakter': trait.label,
+          'Kelas 7 (Tertinggi)': fmtWinner(w7),
+          'Poin Kls 7': w7?.point || 0,
+          'Kelas 8 (Tertinggi)': fmtWinner(w8),
+          'Poin Kls 8': w8?.point || 0,
+          'Kelas 9 (Tertinggi)': fmtWinner(w9),
+          'Poin Kls 9': w9?.point || 0,
+        });
+      });
+
+      const wb = XLSX.utils.book_new();
+
+      const wsList = XLSX.utils.json_to_sheet(listRows);
+      wsList['!cols'] = [
+        { wch: 5 },
+        { wch: 11 },
+        { wch: 18 },
+        { wch: 32 },
+        { wch: 15 },
+        { wch: 9 },
+        { wch: 14 },
+        { wch: 12 },
+        { wch: 48 },
+      ];
+      XLSX.utils.book_append_sheet(wb, wsList, 'Poin Tertinggi (12x3)');
+
+      const wsMatrix = XLSX.utils.json_to_sheet(matrixRows);
+      wsMatrix['!cols'] = [
+        { wch: 5 },
+        { wch: 18 },
+        { wch: 36 },
+        { wch: 11 },
+        { wch: 36 },
+        { wch: 11 },
+        { wch: 36 },
+        { wch: 11 },
+      ];
+      XLSX.utils.book_append_sheet(wb, wsMatrix, 'Matriks 12 Karakter');
+
+      const wsTop3 = XLSX.utils.json_to_sheet(top3Rows);
+      wsTop3['!cols'] = [
+        { wch: 11 },
+        { wch: 18 },
+        { wch: 11 },
+        { wch: 32 },
+        { wch: 15 },
+        { wch: 9 },
+        { wch: 14 },
+        { wch: 12 },
+      ];
+      XLSX.utils.book_append_sheet(wb, wsTop3, 'Top 3 Per Karakter');
+
+      const safePeriode = (periode || 'Karakter').replace(/[^a-zA-Z0-9_-]/g, '_');
+      XLSX.writeFile(wb, `Rekap_Poin_Tertinggi_12_Karakter_3_Angkatan_${safePeriode}.xlsx`);
+    } catch (err: any) {
+      console.error('Export Top Karakter Error:', err);
+      Swal.fire('Gagal Export', 'Terjadi kesalahan saat membuat file Excel.', 'error');
+    }
+  };
+
   const handleSave = async () => {
     if (alreadySubmitted) {
       Swal.fire('Informasi', 'Anda sudah pernah mengisi penilaian untuk periode ini (hanya 1x pengisian per periode).', 'info');
@@ -2270,6 +2461,28 @@ export default function PenilaianDiriPage() {
                   {certTemplate.bgImage ? 'Atur Template Sertifikat ✓' : 'Atur Template Sertifikat'}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={handleExportTopKarakterPerAngkatan}
+                disabled={rekapData.length === 0}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: rekapData.length === 0 ? '#cbd5e1' : '#15803d',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '0.88rem',
+                  cursor: rekapData.length === 0 ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+                title="Unduh Excel poin tertinggi per angkatan (Kelas 7, 8, 9) untuk 12 kategori karakter (36 pemenang + Matriks + Top 3)"
+              >
+                <i className="fas fa-file-excel"></i>
+                Export Poin Tertinggi (12×3)
+              </button>
               <button
                 type="button"
                 onClick={handleBulkPrintCertificates}
