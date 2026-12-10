@@ -120,6 +120,8 @@ export default function EcoPoinPage() {
     txId: number;
   } | null>(null);
   const [scanErrorMsg, setScanErrorMsg] = useState('');
+  const [showBottlePopup, setShowBottlePopup] = useState(false);
+  const bottlePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const setorInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tab 2: Koperasi & Tukar Poin
@@ -440,6 +442,12 @@ export default function EcoPoinPage() {
           jam: json.transaction.jam || '',
           txId: json.transaction.id,
         });
+        setShowBottlePopup(true);
+        if (bottlePopupTimerRef.current) clearTimeout(bottlePopupTimerRef.current);
+        bottlePopupTimerRef.current = setTimeout(() => {
+          setShowBottlePopup(false);
+          setTimeout(() => setorInputRef.current?.focus(), 60);
+        }, 4800);
       } else {
         playBeep('error');
         setScanErrorMsg(json.error || 'Gagal mencatat setoran botol.');
@@ -2220,6 +2228,142 @@ export default function EcoPoinPage() {
             </div>
           )}
         </>
+      )}
+      {/* Auto-focus cleanup for bottle popup timer */}
+      {showBottlePopup && lastSetorBanner && (
+        <div
+          className={styles.bottlePopupOverlay}
+          onClick={() => {
+            setShowBottlePopup(false);
+            if (bottlePopupTimerRef.current) clearTimeout(bottlePopupTimerRef.current);
+            setTimeout(() => setorInputRef.current?.focus(), 60);
+          }}
+        >
+          <div
+            key={lastSetorBanner.txId}
+            className={styles.bottlePopupCard}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Animasi Botol Plastik Lucu (Kawaii Eco-Bottle SVG) */}
+            <div className={styles.bottleStage}>
+              <div className={styles.bottleGlowRing} />
+              <span className={`${styles.sparkle} ${styles.sparkle1}`}>✨</span>
+              <span className={`${styles.sparkle} ${styles.sparkle2}`}>🌟</span>
+              <span className={`${styles.sparkle} ${styles.sparkle3}`}>🍃</span>
+              <span className={`${styles.sparkle} ${styles.sparkle4}`}>✨</span>
+
+              <div className={styles.floatingPlusBadge}>
+                +{lastSetorBanner.poinDidapat} POIN!
+              </div>
+
+              <svg
+                className={styles.cuteBottleSvg}
+                viewBox="0 0 120 150"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-label="Animasi Botol Eco-Poin"
+              >
+                {/* Tutup Botol */}
+                <rect x="44" y="8" width="32" height="14" rx="5" fill="#047857" stroke="#064e3b" strokeWidth="3" />
+                <line x1="51" y1="10" x2="51" y2="20" stroke="#34d399" strokeWidth="2" strokeLinecap="round" />
+                <line x1="60" y1="10" x2="60" y2="20" stroke="#34d399" strokeWidth="2" strokeLinecap="round" />
+                <line x1="69" y1="10" x2="69" y2="20" stroke="#34d399" strokeWidth="2" strokeLinecap="round" />
+
+                {/* Leher Botol */}
+                <rect x="47" y="22" width="26" height="9" rx="3" fill="#a7f3d0" stroke="#065f46" strokeWidth="2.5" />
+
+                {/* Badan Botol */}
+                <path
+                  d="M46 31 C33 35 26 48 26 62 L26 122 C26 133 34 140 45 140 L75 140 C86 140 94 133 94 122 L94 62 C94 48 87 35 74 31 Z"
+                  fill="#d1fae5"
+                  stroke="#059669"
+                  strokeWidth="3.5"
+                />
+
+                {/* Kilau Kaca / Plastik */}
+                <path
+                  d="M36 56 C35 75 35 98 37 118"
+                  stroke="#ffffff"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  opacity="0.8"
+                />
+
+                {/* Label Hijau Eco di Tengah Botol */}
+                <rect x="28" y="64" width="64" height="48" rx="8" fill="#10b981" stroke="#047857" strokeWidth="2.5" />
+
+                {/* Wajah Lucu (Mata Berbinar, Pipi Merona, Senyum Lebar) */}
+                <circle cx="47" cy="83" r="4.5" fill="#064e3b" />
+                <circle cx="45.5" cy="81.3" r="1.6" fill="#ffffff" />
+                <circle cx="73" cy="83" r="4.5" fill="#064e3b" />
+                <circle cx="71.5" cy="81.3" r="1.6" fill="#ffffff" />
+
+                {/* Pipi Merona */}
+                <ellipse cx="39" cy="91" rx="4.5" ry="2.6" fill="#fda4af" opacity="0.85" />
+                <ellipse cx="81" cy="91" rx="4.5" ry="2.6" fill="#fda4af" opacity="0.85" />
+
+                {/* Senyum Bahagia */}
+                <path
+                  d="M52 92 Q60 101 68 92"
+                  stroke="#064e3b"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+
+                {/* Tangan Lucu Melambai */}
+                <path d="M26 84 Q12 72 15 58" stroke="#059669" strokeWidth="4" strokeLinecap="round" fill="none" />
+                <circle cx="15" cy="56" r="4" fill="#34d399" stroke="#059669" strokeWidth="2" />
+                <path d="M94 84 Q108 72 105 58" stroke="#059669" strokeWidth="4" strokeLinecap="round" fill="none" />
+                <circle cx="105" cy="56" r="4" fill="#34d399" stroke="#059669" strokeWidth="2" />
+
+                {/* Daun Eco Kecil di Tutup */}
+                <path d="M72 10 Q85 2 88 12 Q78 18 72 10 Z" fill="#22c55e" stroke="#15803d" strokeWidth="2" />
+              </svg>
+            </div>
+
+            <div className={styles.popupBottleCountPill}>
+              <i className="fas fa-recycle"></i>
+              <span>Yeay! +{lastSetorBanner.jumlahBotol} Botol Plastik Berhasil Disetor</span>
+            </div>
+
+            <h2 className={styles.popupStudentName}>{lastSetorBanner.nama}</h2>
+            <div className={styles.popupStudentKelas}>Kelas {lastSetorBanner.kelas}</div>
+
+            <div className={styles.popupTotalBox}>
+              <div className={styles.popupTotalLabel}>Total Poin Eco-Poin Sekarang</div>
+              <div className={styles.popupTotalNumber}>{lastSetorBanner.saldoTerbaru} POIN</div>
+              <div style={{ fontSize: '0.82rem', marginTop: '4px', opacity: 0.92, fontWeight: 700 }}>
+                {lastSetorBanner.nama.toUpperCase()} — +{lastSetorBanner.poinDidapat} POIN &nbsp;|&nbsp; TOTAL POIN: {lastSetorBanner.saldoTerbaru}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowBottlePopup(false);
+                if (bottlePopupTimerRef.current) clearTimeout(bottlePopupTimerRef.current);
+                setTimeout(() => setorInputRef.current?.focus(), 60);
+              }}
+              style={{
+                padding: '9px 26px',
+                borderRadius: '999px',
+                border: 'none',
+                background: '#059669',
+                color: '#ffffff',
+                fontWeight: 800,
+                fontSize: '0.88rem',
+                cursor: 'pointer',
+              }}
+            >
+              OK, Lanjut Scan Berikutnya
+            </button>
+
+            <div className={styles.popupProgressTrack}>
+              <div className={styles.popupProgressFill} />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
