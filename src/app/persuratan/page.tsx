@@ -3326,7 +3326,7 @@ export default function PersuratanPage() {
                   )}
 
                   <p style={{ margin: '0 0 15px 0', lineHeight: '1.4', textAlign: 'justify' }}>
-                    Untuk {generateKonteks}, {generateHariTanggal} yang bertempat di {generateTempat}.
+                    Untuk {generateKonteks}, {/^(pada\s+tanggal|tanggal)\b/i.test((generateHariTanggal || '').trim()) ? generateHariTanggal : `pada tanggal ${generateHariTanggal}`} yang bertempat di {generateTempat}.
                   </p>
                   <p style={{ margin: '0 0 25px 0', lineHeight: '1.4', textAlign: 'justify' }}>
                     Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab. Atas perhatian dan kerja samanya diucapkan terima kasih.
@@ -3367,7 +3367,7 @@ export default function PersuratanPage() {
                   />
                 )}
 
-                <p style={{ margin: 0, fontWeight: 'bold', textDecoration: 'underline', position: 'relative', zIndex: 11 }}>DWI RETNO PALUPI, M.Pd.</p>
+                <p style={{ margin: 0, fontWeight: 'bold', textDecoration: 'underline', position: 'relative', zIndex: 11 }}>Dwi Retno Palupi, M.Pd.</p>
               </div>
             )}
             
