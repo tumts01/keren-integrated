@@ -23,7 +23,10 @@ export default function ModalDaftarUlang({
   const [biayaStandar, setBiayaStandar] = useState<number>(4500000);
   const [potongan, setPotongan] = useState<number>(0);
   const [keteranganPotongan, setKeteranganPotongan] = useState<string>('');
-  const [nominalDibayar, setNominalDibayar] = useState<number>(0);
+  const [nominalSebelumnya, setNominalSebelumnya] = useState<number>(0);
+  const [inputMode, setInputMode] = useState<'tambah' | 'koreksi'>('tambah');
+  const [nominalTambah, setNominalTambah] = useState<number>(0);
+  const [nominalKoreksi, setNominalKoreksi] = useState<number>(0);
   const [metodeBayar, setMetodeBayar] = useState<string>('transfer');
   const [tglBayar, setTglBayar] = useState<string>('');
   const [catatan, setCatatan] = useState<string>('');
@@ -39,18 +42,20 @@ export default function ModalDaftarUlang({
       const pot = Number(student.potonganDaftarUlang || 0);
       const dibayar = Number(student.nominalDibayarDaftarUlang || 0);
       const metode = student.metodeBayarDaftarUlang || 'transfer';
-      const tgl = student.tglBayarDaftarUlang 
-        ? (student.tglBayarDaftarUlang.includes('T') ? student.tglBayarDaftarUlang.split('T')[0] : student.tglBayarDaftarUlang)
-        : new Date().toISOString().split('T')[0];
+      const tgl = new Date().toISOString().split('T')[0];
       const cat = student.catatanDaftarUlang || '';
       const bkt = student.buktiDaftarUlang || '';
 
       setBiayaStandar(bs);
       setPotongan(pot);
       setKeteranganPotongan(student.keteranganPotongan || '');
-      setNominalDibayar(dibayar);
+      setNominalSebelumnya(dibayar);
+      setNominalTambah(0);
+      setNominalKoreksi(dibayar);
+      // Jika sudah pernah bayar sebelumnya, otomatis ke mode "+ Tambah Pembayaran" agar tinggal ketik nominal baru saja!
+      setInputMode(dibayar > 0 ? 'tambah' : 'koreksi');
       setMetodeBayar(metode);
-      setTglBayar(tgl);
+      setTglBayar(dibayar > 0 ? tgl : (student.tglBayarDaftarUlang ? (student.tglBayarDaftarUlang.includes('T') ? student.tglBayarDaftarUlang.split('T')[0] : student.tglBayarDaftarUlang) : tgl));
       setCatatan(cat);
       setBuktiUrl(bkt);
     }
@@ -60,6 +65,11 @@ export default function ModalDaftarUlang({
 
   // Perhitungan Keuangan Real-Time
   const totalTagihan = Math.max(0, biayaStandar - potongan);
+  const nominalDibayar =
+    inputMode === 'tambah'
+      ? Math.max(0, nominalSebelumnya + nominalTambah)
+      : Math.max(0, nominalKoreksi);
+  const sisaSebelumBayarBaru = Math.max(0, totalTagihan - nominalSebelumnya);
   const sisaTagihan = Math.max(0, totalTagihan - nominalDibayar);
 
   // Status otomatis berdasarkan nominal yang divalidasi
@@ -147,11 +157,50 @@ export default function ModalDaftarUlang({
   const handleSave = async () => {
     try {
       setSaving(true);
+
+      // Kelola riwayat angsuran pembayaran
+      const existingHistory: any[] = Array.isArray(student.riwayatPembayaranDaftarUlang)
+        ? [...student.riwayatPembayaranDaftarUlang]
+        : (nominalSebelumnya > 0
+            ? [{
+                id: 'pay_legacy_1',
+                ke: 1,
+                nominal: nominalSebelumnya,
+                tanggal: student.tglBayarDaftarUlang || tglBayar,
+                metode: student.metodeBayarDaftarUlang || metodeBayar,
+                keterangan: 'Pembayaran sebelumnya',
+              }]
+            : []);
+
+      let nextHistory = [...existingHistory];
+      if (inputMode === 'tambah' && nominalTambah > 0) {
+        nextHistory.push({
+          id: `pay_${Date.now()}`,
+          ke: nextHistory.length + 1,
+          nominal: nominalTambah,
+          tanggal: tglBayar || new Date().toISOString().split('T')[0],
+          metode: metodeBayar,
+          keterangan: catatan.trim() || `Pembayaran ke-${nextHistory.length + 1}`,
+        });
+      } else if (inputMode === 'koreksi' && nominalSebelumnya === 0 && nominalKoreksi > 0 && nextHistory.length === 0) {
+        nextHistory.push({
+          id: `pay_${Date.now()}`,
+          ke: 1,
+          nominal: nominalKoreksi,
+          tanggal: tglBayar || new Date().toISOString().split('T')[0],
+          metode: metodeBayar,
+          keterangan: catatan.trim() || 'Pembayaran ke-1',
+        });
+      } else if (inputMode === 'koreksi' && nominalKoreksi === 0) {
+        nextHistory = [];
+      }
+
       const payload = {
         biayaDaftarUlang: biayaStandar,
         potonganDaftarUlang: potongan,
         keteranganPotongan: keteranganPotongan,
         nominalDibayarDaftarUlang: nominalDibayar,
+        riwayatPembayaranDaftarUlang: nextHistory,
         statusDaftarUlang: calculatedStatus,
         metodeBayarDaftarUlang: metodeBayar,
         tglBayarDaftarUlang: tglBayar,
@@ -171,10 +220,11 @@ export default function ModalDaftarUlang({
           icon: 'success',
           title: 'Validasi Berhasil Disimpan',
           html: `
+            ${inputMode === 'tambah' && nominalTambah > 0 ? `Pembayaran Baru: <b style="color:#047857">+ Rp ${formatRupiah(nominalTambah)}</b><br/>` : ''}
             Status: <b>${calculatedStatus === 'lunas' ? 'LUNAS' : calculatedStatus === 'cicilan' ? `CICILAN (Kurang Rp ${formatRupiah(sisaTagihan)})` : 'BELUM BAYAR'}</b><br/>
-            Nominal Tervalidasi: <b>Rp ${formatRupiah(nominalDibayar)}</b>
+            Total Tervalidasi: <b>Rp ${formatRupiah(nominalDibayar)}</b>
           `,
-          timer: 2200,
+          timer: 2400,
           showConfirmButton: false
         });
         onSuccess({
@@ -493,144 +543,316 @@ export default function ModalDaftarUlang({
             )}
           </div>
 
-          {/* Input Nominal yang Telah Divalidasi / Dibayar */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
-              <label style={{ fontSize: '12.5px', fontWeight: 800, color: '#0f172a' }}>
-                Nominal yang Divalidasi / Dibayar (Rp) <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              {/* Quick Fill Buttons */}
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          {/* Input Nominal Pembayaran (Mode Tambah Angsuran vs Koreksi Total) */}
+          <div style={{
+            background: '#ffffff',
+            border: '1.5px solid #cbd5e1',
+            borderRadius: '14px',
+            padding: '14px 16px'
+          }}>
+            {/* Switcher Mode Input */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+              <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '3px', borderRadius: '9px', gap: '4px' }}>
                 <button
                   type="button"
-                  onClick={() => setNominalDibayar(totalTagihan)}
+                  onClick={() => {
+                    setInputMode('tambah');
+                    setNominalTambah(0);
+                  }}
                   style={{
-                    background: '#dcfce7',
-                    border: '1px solid #86efac',
-                    color: '#15803d',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer'
+                    padding: '6px 12px',
+                    borderRadius: '7px',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    background: inputMode === 'tambah' ? '#047857' : 'transparent',
+                    color: inputMode === 'tambah' ? '#ffffff' : '#475569'
                   }}
                 >
-                  ⚡ Set Lunas ({formatRupiah(totalTagihan)})
+                  <i className="fas fa-plus-circle" style={{ marginRight: '5px' }}></i>
+                  Tambah Pembayaran Baru
                 </button>
                 <button
                   type="button"
-                  onClick={() => setNominalDibayar(500000)}
+                  onClick={() => {
+                    setInputMode('koreksi');
+                    setNominalKoreksi(nominalDibayar);
+                  }}
                   style={{
-                    background: '#fef3c7',
-                    border: '1px solid #fde68a',
-                    color: '#b45309',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer'
+                    padding: '6px 12px',
+                    borderRadius: '7px',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    background: inputMode === 'koreksi' ? '#0f172a' : 'transparent',
+                    color: inputMode === 'koreksi' ? '#ffffff' : '#475569'
                   }}
                 >
-                  Titip 500 Rb
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNominalDibayar(1000000)}
-                  style={{
-                    background: '#fef3c7',
-                    border: '1px solid #fde68a',
-                    color: '#b45309',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Titip 1 Jt
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNominalDibayar(1500000)}
-                  style={{
-                    background: '#fef3c7',
-                    border: '1px solid #fde68a',
-                    color: '#b45309',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Cicilan 1,5 Jt
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNominalDibayar(2000000)}
-                  style={{
-                    background: '#fef3c7',
-                    border: '1px solid #fde68a',
-                    color: '#b45309',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Cicilan 2 Jt
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNominalDibayar(0)}
-                  style={{
-                    background: '#f1f5f9',
-                    border: '1px solid #cbd5e1',
-                    color: '#64748b',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Reset (0)
+                  <i className="fas fa-edit" style={{ marginRight: '5px' }}></i>
+                  Koreksi Total Manual
                 </button>
               </div>
+
+              {nominalSebelumnya > 0 && (
+                <div style={{ fontSize: '12px', color: '#475569', fontWeight: 700 }}>
+                  Sudah masuk sebelumnya: <span style={{ color: '#047857' }}>Rp {formatRupiah(nominalSebelumnya)}</span>
+                </div>
+              )}
             </div>
 
-            <div style={{ position: 'relative' }}>
-              <span style={{
-                position: 'absolute',
-                left: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                fontSize: '14px',
-                fontWeight: 700,
-                color: '#64748b'
-              }}>
-                Rp
-              </span>
-              <input
-                type="number"
-                min="0"
-                step="50000"
-                value={nominalDibayar}
-                onChange={e => setNominalDibayar(Math.max(0, Number(e.target.value) || 0))}
-                style={{
-                  width: '100%',
-                  padding: '10px 14px 10px 38px',
-                  borderRadius: '10px',
-                  border: '2px solid #047857',
-                  fontSize: '16px',
-                  fontWeight: 800,
-                  color: '#047857',
-                  outline: 'none',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
+            {inputMode === 'tambah' ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
+                  <label style={{ fontSize: '12.5px', fontWeight: 800, color: '#065f46' }}>
+                    Nominal Pembayaran Baru / Angsuran Masuk (Rp) <span style={{ color: '#ef4444' }}>*</span>
+                  </label>
+                  {/* Quick Add Buttons */}
+                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                    {sisaSebelumBayarBaru > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setNominalTambah(sisaSebelumBayarBaru)}
+                        style={{
+                          background: '#dcfce7',
+                          border: '1px solid #86efac',
+                          color: '#15803d',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ⚡ Lunasi Sisa (+{formatRupiah(sisaSebelumBayarBaru)})
+                      </button>
+                    )}
+                    {[
+                      { label: '+ 500 Rb', val: 500000 },
+                      { label: '+ 1 Jt', val: 1000000 },
+                      { label: '+ 1,5 Jt', val: 1500000 },
+                      { label: '+ 2 Jt', val: 2000000 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => setNominalTambah(preset.val)}
+                        style={{
+                          background: '#fef3c7',
+                          border: '1px solid #fde68a',
+                          color: '#b45309',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                    {nominalTambah > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setNominalTambah(0)}
+                        style={{
+                          background: '#f1f5f9',
+                          border: '1px solid #cbd5e1',
+                          color: '#64748b',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        0
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ position: 'relative' }}>
+                  <span style={{
+                    position: 'absolute',
+                    left: '12px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    fontSize: '14px',
+                    fontWeight: 800,
+                    color: '#059669'
+                  }}>
+                    + Rp
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="50000"
+                    placeholder="Ketik nominal tambahan saja, misal 1000000"
+                    value={nominalTambah === 0 ? '' : nominalTambah}
+                    onChange={e => setNominalTambah(Math.max(0, Number(e.target.value) || 0))}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px 10px 54px',
+                      borderRadius: '10px',
+                      border: '2px solid #059669',
+                      fontSize: '16px',
+                      fontWeight: 800,
+                      color: '#047857',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                      background: '#f0fdf4'
+                    }}
+                  />
+                </div>
+
+                {/* Rumus Penjumlahan Otomatis */}
+                <div style={{
+                  marginTop: '8px',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  background: '#f8fafc',
+                  border: '1px dashed #94a3b8',
+                  fontSize: '12.5px',
+                  color: '#334155',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '6px'
+                }}>
+                  <span>
+                    <b>Rp {formatRupiah(nominalSebelumnya)}</b> <span style={{ color: '#64748b' }}>(lama)</span>
+                    {' + '}
+                    <b style={{ color: '#059669' }}>Rp {formatRupiah(nominalTambah)}</b> <span style={{ color: '#64748b' }}>(baru)</span>
+                  </span>
+                  <span style={{ fontWeight: 900, color: '#065f46', fontSize: '13.5px' }}>
+                    = Total Rp {formatRupiah(nominalDibayar)}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
+                  <label style={{ fontSize: '12.5px', fontWeight: 800, color: '#0f172a' }}>
+                    Total Kumulatif yang Divalidasi / Dibayar (Rp) <span style={{ color: '#ef4444' }}>*</span>
+                  </label>
+                  {/* Quick Fill Buttons */}
+                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setNominalKoreksi(totalTagihan)}
+                      style={{
+                        background: '#dcfce7',
+                        border: '1px solid #86efac',
+                        color: '#15803d',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      ⚡ Set Lunas ({formatRupiah(totalTagihan)})
+                    </button>
+                    {[
+                      { label: '500 Rb', val: 500000 },
+                      { label: '1 Jt', val: 1000000 },
+                      { label: '1,5 Jt', val: 1500000 },
+                      { label: '2 Jt', val: 2000000 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => setNominalKoreksi(preset.val)}
+                        style={{
+                          background: '#fef3c7',
+                          border: '1px solid #fde68a',
+                          color: '#b45309',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setNominalKoreksi(0)}
+                      style={{
+                        background: '#f1f5f9',
+                        border: '1px solid #cbd5e1',
+                        color: '#64748b',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Reset (0)
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ position: 'relative' }}>
+                  <span style={{
+                    position: 'absolute',
+                    left: '12px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    fontSize: '14px',
+                    fontWeight: 700,
+                    color: '#64748b'
+                  }}>
+                    Rp
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="50000"
+                    value={nominalKoreksi}
+                    onChange={e => setNominalKoreksi(Math.max(0, Number(e.target.value) || 0))}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px 10px 38px',
+                      borderRadius: '10px',
+                      border: '2px solid #047857',
+                      fontSize: '16px',
+                      fontWeight: 800,
+                      color: '#047857',
+                      outline: 'none',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+              </>
+            )}
+
+            {/* Riwayat Angsuran Tervalidasi (Jika ada) */}
+            {Array.isArray(student.riwayatPembayaranDaftarUlang) && student.riwayatPembayaranDaftarUlang.length > 0 && (
+              <div style={{ marginTop: '10px', padding: '8px 10px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: '11px', fontWeight: 800, color: '#475569', marginBottom: '5px' }}>
+                  <i className="fas fa-list-ol" style={{ marginRight: '5px', color: '#047857' }}></i>
+                  Riwayat Angsuran Tercatat ({student.riwayatPembayaranDaftarUlang.length}x):
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  {student.riwayatPembayaranDaftarUlang.map((p: any, i: number) => (
+                    <div key={p.id || i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: '#334155' }}>
+                      <span>
+                        <b>#{p.ke || i + 1}</b> · {p.tanggal || '-'} ({p.metode === 'tunai' ? 'Tunai' : 'Transfer'})
+                        {p.keterangan ? ` · ${p.keterangan}` : ''}
+                      </span>
+                      <b style={{ color: '#047857' }}>Rp {formatRupiah(Number(p.nominal || 0))}</b>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Live Calculation Badge / Summary */}
             <div style={{

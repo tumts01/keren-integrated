@@ -60,6 +60,7 @@ export async function GET() {
               keterangan: 'Pembayaran'
             }] : []),
         catatanDaftarUlang: r.metadata?.['catatan_daftar_ulang'] || '',
+        riwayatPembayaranDaftarUlang: Array.isArray(r.metadata?.['riwayat_pembayaran_daftar_ulang']) ? r.metadata['riwayat_pembayaran_daftar_ulang'] : [],
         metodeBayarDaftarUlang: r.metadata?.['metode_bayar_daftar_ulang'] || '',
         tglBayarDaftarUlang: r.metadata?.['tgl_bayar_daftar_ulang'] || '',
         keteranganPotongan: r.metadata?.['keterangan_potongan'] || '',
