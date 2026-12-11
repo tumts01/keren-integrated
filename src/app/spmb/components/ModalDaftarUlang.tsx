@@ -674,6 +674,13 @@ export default function ModalDaftarUlang({
                 </div>
 
                 <div style={{ position: 'relative' }}>
+                  <style>{`
+                    .spmb-tambah-nominal-input::placeholder {
+                      color: rgba(100, 116, 139, 0.42);
+                      font-weight: 400;
+                      font-size: 13.5px;
+                    }
+                  `}</style>
                   <span style={{
                     position: 'absolute',
                     left: '12px',
@@ -686,6 +693,7 @@ export default function ModalDaftarUlang({
                     + Rp
                   </span>
                   <input
+                    className="spmb-tambah-nominal-input"
                     type="number"
                     min="0"
                     step="50000"
