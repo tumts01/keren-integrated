@@ -707,7 +707,7 @@ export default function GuruPage() {
               />
               <p style={{ margin: '8px 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
                 <i className="fas fa-info-circle" style={{ marginRight: '4px' }}></i>
-                Nama kegiatan akan menjadi judul pada lembar daftar hadir.
+                Nama kegiatan akan menjadi judul pada lembar daftar hadir. Hanya guru &amp; staf berstatus <strong>Aktif</strong> yang disertakan.
               </p>
 
               {/* Buttons */}
@@ -1306,7 +1306,11 @@ export default function GuruPage() {
   );
 
   function handleCetakDaftarHadir(kegiatan: string) {
-    const guruList = data; // urutan sesuai sheet db_gtk
+    // Hanya sertakan guru & staf berstatus Aktif (urutan tetap sesuai sheet db_gtk)
+    const guruList = data.filter((g) => {
+      const st = (g.status || '').toLowerCase();
+      return st.includes('aktif') && !st.includes('non') && !st.includes('tidak');
+    });
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return;
 
