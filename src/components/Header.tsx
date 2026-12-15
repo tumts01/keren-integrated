@@ -1,8 +1,15 @@
 'use client';
-import { useState, useRef, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import styles from './Header.module.css';
+import {
+  buildNavigationCategories,
+  flattenNavigationEntries,
+  getStoredUserContext,
+  NavUserContext,
+} from '@/lib/navigation-menu';
 
 interface HeaderProps {
   user: {
@@ -10,40 +17,41 @@ interface HeaderProps {
     username: string;
     foto?: string;
     role: string;
+    jabatan?: string;
   };
   onLogout: () => void;
 }
 
-const MENU_ITEMS = [
-  { name: 'Dashboard', path: '/', icon: 'fa-chart-pie' },
-  { name: 'Pengumuman', path: '/pengumuman', icon: 'fa-bullhorn' },
-  { name: 'Absensi GTK', path: '/absensi-gtk', icon: 'fa-user-check' },
-  { name: 'Data Guru & Staf', path: '/guru', icon: 'fa-chalkboard-teacher' },
-  { name: 'Data Siswa', path: '/siswa', icon: 'fa-users' },
-  { name: 'Data Kelas', path: '/kelas', icon: 'fa-chalkboard' },
-  { name: 'Presensi Siswa', path: '/presensi', icon: 'fa-calendar-check' },
-  { name: 'Jadwal Mengajar', path: '/jadwal-mengajar', icon: 'fa-clock' },
-  { name: 'Program Khusus', path: '/nilai-siswa', icon: 'fa-award' },
-  { name: 'Pengembalian Rapor', path: '/pengembalian-rapor', icon: 'fa-file-signature' },
-  { name: "Game's Zone", path: '/games-zone', icon: 'fa-gamepad' },
-  { name: 'EMIS', path: '/emis', icon: 'fa-database' },
-  { name: 'VervalPD', path: '/vervalpd', icon: 'fa-clipboard-check' },
-  { name: 'Persuratan', path: '/persuratan', icon: 'fa-envelope-open-text' },
-  { name: 'Loker Digital', path: '/loker-digital', icon: 'fa-folder-open' },
-  { name: 'Buku Tamu', path: '/buku-tamu', icon: 'fa-address-book' },
-  { name: 'SPMB', path: '/spmb', icon: 'fa-user-graduate' },
-  { name: 'Data Prestasi', path: '/prestasi', icon: 'fa-trophy' },
-  { name: 'Arsip Foto', path: '/arsip-foto', icon: 'fa-images' },
-  { name: 'Bendahara', path: '/bendahara', icon: 'fa-wallet' },
-  { name: 'Pembayaran', path: '/pembayaran', icon: 'fa-money-bill-wave' },
-  { name: 'Nota Bon', path: '/bon', icon: 'fa-file-invoice-dollar' }
-];
-
 export default function Header({ user, onLogout }: HeaderProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState('');
   const [showResults, setShowResults] = useState(false);
+  const [storedCtx, setStoredCtx] = useState<NavUserContext>({});
   const searchRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const syncCtx = () => setStoredCtx(getStoredUserContext());
+    syncCtx();
+    window.addEventListener('keren_user_updated', syncCtx);
+    return () => window.removeEventListener('keren_user_updated', syncCtx);
+  }, []);
+
+  // Global Ctrl+K / Cmd+K shortcut to focus search
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+        setShowResults(true);
+      } else if (e.key === 'Escape') {
+        setShowResults(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Close search results when clicking outside
   useEffect(() => {
@@ -56,9 +64,27 @@ export default function Header({ user, onLogout }: HeaderProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const filteredMenus = MENU_ITEMS.filter(menu => 
-    menu.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const allMenus = useMemo(() => {
+    const categories = buildNavigationCategories({
+      role: user?.role || storedCtx.role,
+      nama: user?.nama || storedCtx.nama,
+      jabatan: user?.jabatan || storedCtx.jabatan,
+    });
+    return flattenNavigationEntries(categories);
+  }, [user?.role, user?.nama, user?.jabatan, storedCtx]);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredMenus = useMemo(() => {
+    if (!trimmedQuery) return [];
+    return allMenus.filter(
+      (menu) =>
+        menu.name.toLowerCase().includes(trimmedQuery) ||
+        menu.displayName.toLowerCase().includes(trimmedQuery) ||
+        menu.categoryTitle.toLowerCase().includes(trimmedQuery) ||
+        (menu.description && menu.description.toLowerCase().includes(trimmedQuery))
+    );
+  }, [allMenus, trimmedQuery]);
 
   const handleMenuClick = () => {
     setShowResults(false);
@@ -66,8 +92,12 @@ export default function Header({ user, onLogout }: HeaderProps) {
   };
 
   // Use first letter of Name (or Username) if no photo
-  const initial = user?.nama ? user.nama.charAt(0).toUpperCase() : (user?.username ? user.username.charAt(0).toUpperCase() : 'U');
-  
+  const initial = user?.nama
+    ? user.nama.charAt(0).toUpperCase()
+    : user?.username
+    ? user.username.charAt(0).toUpperCase()
+    : 'U';
+
   const [internalFoto, setInternalFoto] = useState<string>(user?.foto || '');
   const [useAltUrl, setUseAltUrl] = useState(false);
   const [imageError, setImageError] = useState(false);
@@ -78,10 +108,13 @@ export default function Header({ user, onLogout }: HeaderProps) {
       setImageError(false);
       setUseAltUrl(false);
     } else if (user?.username || user?.nama) {
-      // Auto-fetch profile photo jika di session/localStorage belum tersimpan
-      fetch(`/api/user/sync?username=${encodeURIComponent(user.username || '')}&nama=${encodeURIComponent(user.nama || '')}`)
-        .then(res => res.json())
-        .then(resData => {
+      fetch(
+        `/api/user/sync?username=${encodeURIComponent(
+          user.username || ''
+        )}&nama=${encodeURIComponent(user.nama || '')}`
+      )
+        .then((res) => res.json())
+        .then((resData) => {
           if (resData.success && resData.user?.foto) {
             setInternalFoto(resData.user.foto);
             setImageError(false);
@@ -118,7 +151,6 @@ export default function Header({ user, onLogout }: HeaderProps) {
     return () => window.removeEventListener('keren_user_updated', handleUserUpdated);
   }, []);
 
-  // Helper to convert Google Drive /view links to raw image links
   const getImageUrl = (url: string, useAlt: boolean = false) => {
     if (!url) return '';
     const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
@@ -132,51 +164,111 @@ export default function Header({ user, onLogout }: HeaderProps) {
   };
 
   const fotoUrl = internalFoto && !imageError ? getImageUrl(internalFoto, useAltUrl) : '';
-  
+
   return (
     <header className={styles.header}>
-      <div className={styles.searchContainer} ref={searchRef}>
-        <i className={`fas fa-search ${styles.searchIcon}`}></i>
-        <input 
-          type="text" 
-          placeholder="Cari menu... (Cth: Presensi, SPMB)" 
-          className={styles.searchInput}
-          value={searchQuery}
-          onChange={(e) => {
-            setSearchQuery(e.target.value);
-            setShowResults(true);
-          }}
-          onFocus={() => setShowResults(true)}
-        />
-        {showResults && searchQuery && (
-          <div className={styles.searchResults}>
-            {filteredMenus.length > 0 ? (
-              filteredMenus.map((menu, index) => (
-                <Link href={menu.path} prefetch={false} key={index} className={styles.searchResultItem} onClick={handleMenuClick}>
-                  <div className={styles.searchResultIcon}>
-                    <i className={`fas ${menu.icon}`}></i>
+      <div className={styles.leftControls}>
+        <Link
+          href="/menu"
+          prefetch={false}
+          className={`${styles.launcherShortcut} ${
+            pathname === '/menu' ? styles.launcherShortcutActive : ''
+          }`}
+          title="Buka Semua Menu & Aplikasi"
+        >
+          <i className="fas fa-th-large"></i>
+          <span className={styles.launcherShortcutText}>Semua Menu</span>
+        </Link>
+
+        <div className={styles.searchContainer} ref={searchRef}>
+          <i className={`fas fa-search ${styles.searchIcon}`}></i>
+          <input
+            ref={inputRef}
+            type="text"
+            placeholder="Cari menu atau sub-fitur..."
+            className={styles.searchInput}
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setShowResults(true);
+            }}
+            onFocus={() => setShowResults(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && filteredMenus.length > 0) {
+                e.preventDefault();
+                const target = filteredMenus[0].path;
+                handleMenuClick();
+                inputRef.current?.blur();
+                router.push(target);
+              }
+            }}
+          />
+          {!searchQuery && <span className={styles.kbdHint}>Ctrl K</span>}
+
+          {showResults && trimmedQuery && (
+            <div className={styles.searchResults}>
+              <div className={styles.searchResultsList}>
+                {filteredMenus.length > 0 ? (
+                  filteredMenus.map((menu) => (
+                    <Link
+                      href={menu.path}
+                      prefetch={false}
+                      key={menu.path}
+                      className={styles.searchResultItem}
+                      onClick={handleMenuClick}
+                    >
+                      <div
+                        className={styles.searchResultIcon}
+                        style={{ backgroundColor: menu.accentBg, color: menu.accentColor }}
+                      >
+                        <i className={`fas ${menu.icon}`}></i>
+                      </div>
+                      <div className={styles.searchResultTexts}>
+                        <div className={styles.searchResultName}>{menu.displayName}</div>
+                        <div className={styles.searchResultMeta}>
+                          {menu.categoryTitle}
+                          {menu.description ? ` • ${menu.description}` : ''}
+                        </div>
+                      </div>
+                    </Link>
+                  ))
+                ) : (
+                  <div className={styles.noResults}>
+                    Menu &ldquo;{searchQuery}&rdquo; tidak ditemukan
                   </div>
-                  <div>{menu.name}</div>
+                )}
+              </div>
+
+              <div className={styles.searchResultsFooter}>
+                <span style={{ color: '#94a3b8' }}>
+                  {filteredMenus.length} fitur ditemukan
+                </span>
+                <Link
+                  href="/menu"
+                  prefetch={false}
+                  className={styles.viewAllLink}
+                  onClick={handleMenuClick}
+                >
+                  <span>Buka App Launcher</span>
+                  <i className="fas fa-arrow-right" style={{ fontSize: '0.68rem' }}></i>
                 </Link>
-              ))
-            ) : (
-              <div className={styles.noResults}>Menu tidak ditemukan</div>
-            )}
-          </div>
-        )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className={styles.actions}>
-        <button className={styles.iconBtn}>
+        <Link href="/pengumuman" prefetch={false} className={styles.iconBtn} title="Pengumuman">
           <i className="far fa-bell"></i>
-        </button>
+        </Link>
         <div className={styles.profile}>
           {fotoUrl ? (
-            <img 
-              src={fotoUrl} 
-              alt="Profile" 
-              className={styles.avatar} 
-              style={{ objectFit: 'cover' }} 
+            <img
+              src={fotoUrl}
+              alt="Profile"
+              className={styles.avatar}
+              style={{ objectFit: 'cover' }}
               referrerPolicy="no-referrer"
               onError={() => {
                 if (!useAltUrl) {
