@@ -3,7 +3,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
 import Swal from 'sweetalert2';
 
 interface ModalRekapPembayaranProps {
@@ -911,10 +910,15 @@ export default function ModalRekapPembayaran({
     }
   };
 
-  // Action: Direct Download Excel (.xlsx)
-  const handleDownloadExcel = () => {
+  // Action: Direct Download Styled & Print-Ready Excel (.xlsx) via ExcelJS
+  const handleDownloadExcel = async () => {
     try {
       setIsGeneratingExcel(true);
+
+      const excelModule: any = await import('exceljs');
+      const ExcelJS = excelModule.default?.Workbook ? excelModule.default : excelModule;
+      const fileSaverModule: any = await import('file-saver');
+      const saveAs = fileSaverModule.saveAs || fileSaverModule.default;
 
       const periodeLabel = startDate && endDate
         ? `${formatTanggalIndo(startDate)} s/d ${formatTanggalIndo(endDate)}`
@@ -933,28 +937,172 @@ export default function ModalRekapPembayaran({
       const totalTagihanAll = processedPayments.reduce((acc, p) => acc + (p.tagihan || 0), 0);
       const totalSisaAll = processedPayments.reduce((acc, p) => acc + (p.sisa || 0), 0);
 
-      // Sheet 1: Rincian Pembayaran Masuk
-      const aoaDetail: any[][] = [
-        ['MTs ALMAARIF 01 SINGOSARI MALANG'],
-        ['LAPORAN REKAPITULASI PEMBAYARAN & DAFTAR ULANG (DPP) SPMB'],
-        [`Periode: ${periodeLabel} | Jalur: ${selectedJalur === 'semua' ? 'Semua Jalur' : selectedJalur.toUpperCase()} | Status: ${selectedStatus === 'semua' ? 'Semua' : selectedStatus.toUpperCase()} | Metode: ${selectedMetode === 'semua' ? 'Semua' : selectedMetode.toUpperCase()}`],
-        [`Dicetak pada: ${tglCetak} | Total Transaksi: ${summary.countTransaksi} Calon Murid (${summary.countLunas} Lunas, ${summary.countCicilan} Cicilan)`],
-        [],
-        [
-          'No',
-          'Tanggal Bayar',
-          'No. Pendaftaran',
-          'Nama Calon Murid',
-          'Jalur',
-          'Asal SD / MI',
-          'Metode',
-          'Status',
-          'Total Tagihan (Rp)',
-          'Nominal Masuk (Rp)',
-          'Sisa Tagihan (Rp)',
-          'Keterangan'
-        ],
-        ...processedPayments.map((p, idx) => [
+      const wb = new ExcelJS.Workbook();
+      wb.creator = 'KEREN Integrated - MTs Almaarif 01 Singosari';
+      wb.created = new Date();
+
+      const thinBorder: any = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+
+      const headerBorder: any = {
+        top: { style: 'medium', color: { argb: 'FF047857' } },
+        bottom: { style: 'medium', color: { argb: 'FF047857' } },
+        left: { style: 'thin', color: { argb: 'FF047857' } },
+        right: { style: 'thin', color: { argb: 'FF047857' } },
+      };
+
+      const totalBorder: any = {
+        top: { style: 'medium', color: { argb: 'FF059669' } },
+        bottom: { style: 'double', color: { argb: 'FF059669' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+
+      const currencyFmt = '"Rp "#,##0';
+
+      // ============================================================
+      // SHEET 1: REKAP PEMBAYARAN (SIAP CETAK A4)
+      // ============================================================
+      const ws = wb.addWorksheet('Rekap Pembayaran', {
+        pageSetup: {
+          paperSize: 9, // A4
+          orientation: orientation === 'landscape' ? 'landscape' : 'portrait',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+          horizontalCentered: true,
+          margins: {
+            left: 0.35,
+            right: 0.35,
+            top: 0.45,
+            bottom: 0.45,
+            header: 0.2,
+            footer: 0.2,
+          },
+          printTitlesRow: '7:7',
+        },
+        views: [{ state: 'frozen', ySplit: 7, showGridLines: true }],
+      });
+
+      ws.columns = [
+        { key: 'no', width: 5.5 },
+        { key: 'tgl', width: 15.5 },
+        { key: 'noreg', width: 16 },
+        { key: 'nama', width: 28 },
+        { key: 'jalur', width: 12 },
+        { key: 'asal', width: 24 },
+        { key: 'metode', width: 11.5 },
+        { key: 'status', width: 11 },
+        { key: 'tagihan', width: 16 },
+        { key: 'masuk', width: 17 },
+        { key: 'sisa', width: 16 },
+        { key: 'ket', width: 20 },
+      ];
+
+      // Row 1: Instansi
+      ws.mergeCells('A1:L1');
+      const r1 = ws.getCell('A1');
+      r1.value = 'MTs ALMAARIF 01 SINGOSARI MALANG';
+      r1.font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FF065F46' } };
+      r1.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(1).height = 24;
+
+      // Row 2: Judul Laporan
+      ws.mergeCells('A2:L2');
+      const r2 = ws.getCell('A2');
+      r2.value = 'LAPORAN REKAPITULASI PEMBAYARAN & DAFTAR ULANG (DPP) SPMB';
+      r2.font = { name: 'Calibri', size: 11.5, bold: true, color: { argb: 'FF0F172A' } };
+      r2.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(2).height = 20;
+
+      // Row 3: Alamat + Garis Kop
+      ws.mergeCells('A3:L3');
+      const r3 = ws.getCell('A3');
+      r3.value = 'Jl. Masjid No. 33 Pagentan Singosari Malang 65153 • Telp: (0341) 458784 • Website: mtsalmaarif01.sch.id';
+      r3.font = { name: 'Calibri', size: 9, color: { argb: 'FF64748B' } };
+      r3.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(3).height = 17;
+      for (let c = 1; c <= 12; c++) {
+        ws.getRow(3).getCell(c).border = {
+          bottom: { style: 'medium', color: { argb: 'FF059669' } },
+        };
+      }
+
+      // Row 4: Info Periode & Filter
+      ws.mergeCells('A4:L4');
+      const r4 = ws.getCell('A4');
+      r4.value = `Periode: ${periodeLabel}   |   Jalur: ${
+        selectedJalur === 'semua' ? 'Semua Jalur' : selectedJalur.toUpperCase()
+      }   |   Status: ${
+        selectedStatus === 'semua' ? 'Semua' : selectedStatus.toUpperCase()
+      }   |   Metode: ${
+        selectedMetode === 'semua' ? 'Semua' : selectedMetode.toUpperCase()
+      }   |   Dicetak: ${tglCetak}`;
+      r4.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF047857' } };
+      r4.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+      r4.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(4).height = 20;
+
+      // Row 5: Ringkasan KPI
+      ws.mergeCells('A5:L5');
+      const r5 = ws.getCell('A5');
+      r5.value = `Total Uang Masuk: Rp ${formatRupiah(summary.totalNominal)}   •   Jumlah: ${summary.countTransaksi} Calon Murid (${summary.countLunas} Lunas, ${summary.countCicilan} Cicilan)   •   Metode: ${summary.countTransfer} Transfer, ${summary.countTunai} Tunai`;
+      r5.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF065F46' } };
+      r5.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0FDF4' } };
+      r5.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(5).height = 20;
+      for (let c = 1; c <= 12; c++) {
+        ws.getRow(5).getCell(c).border = {
+          bottom: { style: 'thin', color: { argb: 'FFA7F3D0' } },
+        };
+      }
+
+      // Row 6: Spacer
+      ws.getRow(6).height = 8;
+
+      // Row 7: Table Header
+      const headers = [
+        'NO',
+        'TGL BAYAR',
+        'NO. DAFTAR',
+        'NAMA CALON MURID',
+        'JALUR',
+        'ASAL SD / MI',
+        'METODE',
+        'STATUS',
+        'TOTAL TAGIHAN',
+        'NOMINAL MASUK',
+        'SISA TAGIHAN',
+        'KETERANGAN',
+      ];
+      const headerRow = ws.getRow(7);
+      headerRow.height = 28;
+      headers.forEach((h, idx) => {
+        const cell = headerRow.getCell(idx + 1);
+        cell.value = h;
+        cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = headerBorder;
+      });
+
+      // Data Rows (mulai baris 8)
+      const dataStartRow = 8;
+      processedPayments.forEach((p, idx) => {
+        const rowNum = dataStartRow + idx;
+        const row = ws.getRow(rowNum);
+        row.height = 22;
+
+        const isEven = idx % 2 === 1;
+        const rowBg = isEven ? 'FFF8FAFC' : 'FFFFFFFF';
+        const isLunas = p.statusBayar === 'lunas';
+        const isTunai = (p.metodeBayar || '').toLowerCase().includes('tunai');
+
+        const values = [
           idx + 1,
           formatTanggalIndo(p.tanggalBayar),
           p.nomorPendaftaran,
@@ -962,57 +1110,173 @@ export default function ModalRekapPembayaran({
           p.jalurPendaftaran,
           p.asalSekolah,
           p.metodeBayar,
-          p.statusBayar === 'lunas' ? 'LUNAS' : 'CICILAN',
+          isLunas ? 'LUNAS' : 'CICILAN',
           p.tagihan || 0,
           p.nominalMasuk || 0,
           p.sisa || 0,
-          p.keterangan || '-'
-        ]),
-        [
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          'TOTAL',
-          totalTagihanAll,
-          summary.totalNominal,
-          totalSisaAll,
-          ''
-        ]
-      ];
+          p.keterangan || '-',
+        ];
 
-      const wsDetail = XLSX.utils.aoa_to_sheet(aoaDetail);
-      wsDetail['!cols'] = [
-        { wch: 5 },  // No
-        { wch: 18 }, // Tanggal Bayar
-        { wch: 18 }, // No. Pendaftaran
-        { wch: 30 }, // Nama
-        { wch: 14 }, // Jalur
-        { wch: 28 }, // Asal SD/MI
-        { wch: 12 }, // Metode
-        { wch: 11 }, // Status
-        { wch: 18 }, // Tagihan
-        { wch: 18 }, // Nominal Masuk
-        { wch: 18 }, // Sisa
-        { wch: 24 }  // Keterangan
-      ];
+        values.forEach((val, colIdx) => {
+          const cell = row.getCell(colIdx + 1);
+          cell.value = val;
+          cell.border = thinBorder;
+          cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF1E293B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
 
-      // Terapkan format angka ribuan (#,##0) pada kolom Tagihan (I), Nominal Masuk (J), Sisa (K)
-      const dataStartRow = 7; // 1-based Excel row (index 6)
-      const totalRowExcel = dataStartRow + processedPayments.length;
-      for (let r = dataStartRow; r <= totalRowExcel; r++) {
-        ['I', 'J', 'K'].forEach((col) => {
-          const cellRef = `${col}${r}`;
-          if (wsDetail[cellRef] && typeof wsDetail[cellRef].v === 'number') {
-            wsDetail[cellRef].z = '#,##0';
+          if (colIdx === 0 || colIdx === 1 || colIdx === 2 || colIdx === 4) {
+            cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          } else if (colIdx === 3) {
+            cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+            cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+          } else if (colIdx === 5 || colIdx === 11) {
+            cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+          } else if (colIdx === 6) {
+            // Metode
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            cell.font = {
+              name: 'Calibri',
+              size: 9,
+              bold: true,
+              color: { argb: isTunai ? 'FF6D28D9' : 'FF1D4ED8' },
+            };
+            cell.fill = {
+              type: 'pattern',
+              pattern: 'solid',
+              fgColor: { argb: isTunai ? 'FFF5F3FF' : 'FFEFF6FF' },
+            };
+          } else if (colIdx === 7) {
+            // Status
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            cell.font = {
+              name: 'Calibri',
+              size: 9,
+              bold: true,
+              color: { argb: isLunas ? 'FF047857' : 'FFB45309' },
+            };
+            cell.fill = {
+              type: 'pattern',
+              pattern: 'solid',
+              fgColor: { argb: isLunas ? 'FFD1FAE5' : 'FFFEF3C7' },
+            };
+          } else if (colIdx === 8 || colIdx === 9 || colIdx === 10) {
+            // Rupiah columns
+            cell.numFmt = currencyFmt;
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            if (colIdx === 9) {
+              cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF047857' } };
+            }
           }
         });
+      });
+
+      const dataEndRow = dataStartRow + processedPayments.length - 1;
+      const totalRowNum = dataStartRow + processedPayments.length;
+      const totalRow = ws.getRow(totalRowNum);
+      totalRow.height = 26;
+
+      ws.mergeCells(`A${totalRowNum}:H${totalRowNum}`);
+      const totalLabelCell = totalRow.getCell(1);
+      totalLabelCell.value = 'TOTAL KESELURUHAN PEMBAYARAN MASUK';
+      totalLabelCell.alignment = { horizontal: 'right', vertical: 'middle' };
+
+      if (processedPayments.length > 0) {
+        totalRow.getCell(9).value = {
+          formula: `SUM(I${dataStartRow}:I${dataEndRow})`,
+          result: totalTagihanAll,
+        };
+        totalRow.getCell(10).value = {
+          formula: `SUM(J${dataStartRow}:J${dataEndRow})`,
+          result: summary.totalNominal,
+        };
+        totalRow.getCell(11).value = {
+          formula: `SUM(K${dataStartRow}:K${dataEndRow})`,
+          result: totalSisaAll,
+        };
+      } else {
+        totalRow.getCell(9).value = 0;
+        totalRow.getCell(10).value = 0;
+        totalRow.getCell(11).value = 0;
+      }
+      totalRow.getCell(12).value = '';
+
+      for (let c = 1; c <= 12; c++) {
+        const cell = totalRow.getCell(c);
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+        cell.border = totalBorder;
+        cell.font = {
+          name: 'Calibri',
+          size: c === 10 ? 10.5 : 9.5,
+          bold: true,
+          color: { argb: 'FF065F46' },
+        };
+        if (c >= 9 && c <= 11) {
+          cell.numFmt = currencyFmt;
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        }
       }
 
-      // Sheet 2: Ringkasan Keuangan (per Jalur & Metode)
+      // ============================================================
+      // 3 TANDA TANGAN SEJAJAR (KEPALA MADRASAH - BENDAHARA YAYASAN - BENDAHARA SPMB)
+      // ============================================================
+      const signStart = totalRowNum + 3;
+
+      // Baris 1: Mengetahui / Singosari, tanggal
+      ws.mergeCells(`A${signStart}:D${signStart}`);
+      ws.mergeCells(`E${signStart}:H${signStart}`);
+      ws.mergeCells(`I${signStart}:L${signStart}`);
+      ws.getCell(`A${signStart}`).value = 'Mengetahui,';
+      ws.getCell(`E${signStart}`).value = 'Mengetahui,';
+      ws.getCell(`I${signStart}`).value = `Singosari, ${tglCetak}`;
+
+      // Baris 2: Jabatan
+      const roleRow = signStart + 1;
+      ws.mergeCells(`A${roleRow}:D${roleRow}`);
+      ws.mergeCells(`E${roleRow}:H${roleRow}`);
+      ws.mergeCells(`I${roleRow}:L${roleRow}`);
+      ws.getCell(`A${roleRow}`).value = 'Kepala Madrasah,';
+      ws.getCell(`E${roleRow}`).value = 'Bendahara Yayasan,';
+      ws.getCell(`I${roleRow}`).value = 'Bendahara SPMB,';
+
+      [signStart, roleRow].forEach((rNum) => {
+        ws.getRow(rNum).height = 17;
+        ['A', 'E', 'I'].forEach((col) => {
+          const cell = ws.getCell(`${col}${rNum}`);
+          cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF334155' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        });
+      });
+
+      // Ruang tanda tangan 4 baris
+      for (let rNum = signStart + 2; rNum <= signStart + 5; rNum++) {
+        ws.getRow(rNum).height = 18;
+      }
+
+      // Baris Nama Pejabat (Bold + Underline)
+      const nameRow = signStart + 6;
+      ws.getRow(nameRow).height = 20;
+      ws.mergeCells(`A${nameRow}:D${nameRow}`);
+      ws.mergeCells(`E${nameRow}:H${nameRow}`);
+      ws.mergeCells(`I${nameRow}:L${nameRow}`);
+      ws.getCell(`A${nameRow}`).value = 'Dwi Retno Palupi, M.Pd.';
+      ws.getCell(`E${nameRow}`).value = 'H. Moh. Mufid Habib, S.Ag';
+      ws.getCell(`I${nameRow}`).value = 'S. Nur Ainy, S.Pd.';
+
+      ['A', 'E', 'I'].forEach((col) => {
+        const cell = ws.getCell(`${col}${nameRow}`);
+        cell.font = {
+          name: 'Calibri',
+          size: 10.5,
+          bold: true,
+          underline: true,
+          color: { argb: 'FF0F172A' },
+        };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+
+      // ============================================================
+      // SHEET 2: RINGKASAN KEUANGAN (TERSTYLING & SIAP CETAK)
+      // ============================================================
       const jalurMap = new Map<string, { count: number; lunas: number; cicilan: number; masuk: number; sisa: number }>();
       let nominalTransfer = 0;
       let nominalTunai = 0;
@@ -1034,61 +1298,248 @@ export default function ModalRekapPembayaran({
 
       const jalurEntries = Array.from(jalurMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
 
-      const aoaSummary: any[][] = [
-        ['RINGKASAN PEMBAYARAN MASUK SPMB'],
-        [`Periode: ${periodeLabel}`],
-        [],
-        ['RINGKASAN PER METODE PEMBAYARAN'],
-        ['Metode', 'Jumlah Transaksi', 'Total Nominal Masuk (Rp)'],
-        ['Transfer Bank', summary.countTransfer, nominalTransfer],
-        ['Tunai / Cash', summary.countTunai, nominalTunai],
-        ['TOTAL', summary.countTransaksi, summary.totalNominal],
-        [],
-        ['RINGKASAN PER JALUR PENDAFTARAN'],
-        ['Jalur', 'Jumlah Murid', 'Lunas', 'Cicilan', 'Total Masuk (Rp)', 'Total Sisa Tagihan (Rp)'],
-        ...jalurEntries.map(([jalur, s]) => [jalur, s.count, s.lunas, s.cicilan, s.masuk, s.sisa]),
-        ['TOTAL', summary.countTransaksi, summary.countLunas, summary.countCicilan, summary.totalNominal, totalSisaAll]
-      ];
-
-      const wsSummary = XLSX.utils.aoa_to_sheet(aoaSummary);
-      wsSummary['!cols'] = [
-        { wch: 22 },
-        { wch: 18 },
-        { wch: 22 },
-        { wch: 12 },
-        { wch: 20 },
-        { wch: 22 }
-      ];
-
-      // Format angka ribuan di sheet Ringkasan
-      [6, 7, 8].forEach((r) => {
-        const cRef = `C${r}`;
-        if (wsSummary[cRef] && typeof wsSummary[cRef].v === 'number') wsSummary[cRef].z = '#,##0';
+      const wsSum = wb.addWorksheet('Ringkasan', {
+        pageSetup: {
+          paperSize: 9, // A4
+          orientation: 'portrait',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 1,
+          horizontalCentered: true,
+          margins: { left: 0.45, right: 0.45, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+        },
+        views: [{ showGridLines: true }],
       });
-      const jalurStart = 12;
-      const jalurEnd = jalurStart + jalurEntries.length;
-      for (let r = jalurStart; r <= jalurEnd; r++) {
-        ['E', 'F'].forEach((col) => {
-          const ref = `${col}${r}`;
-          if (wsSummary[ref] && typeof wsSummary[ref].v === 'number') wsSummary[ref].z = '#,##0';
-        });
+
+      wsSum.columns = [
+        { width: 22 },
+        { width: 14 },
+        { width: 12 },
+        { width: 12 },
+        { width: 20 },
+        { width: 20 },
+      ];
+
+      wsSum.mergeCells('A1:F1');
+      wsSum.getCell('A1').value = 'MTs ALMAARIF 01 SINGOSARI MALANG';
+      wsSum.getCell('A1').font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF065F46' } };
+      wsSum.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsSum.getRow(1).height = 22;
+
+      wsSum.mergeCells('A2:F2');
+      wsSum.getCell('A2').value = 'RINGKASAN PEMBAYARAN MASUK SPMB';
+      wsSum.getCell('A2').font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
+      wsSum.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsSum.getRow(2).height = 19;
+
+      wsSum.mergeCells('A3:F3');
+      wsSum.getCell('A3').value = `Periode: ${periodeLabel}   •   Dicetak: ${tglCetak}`;
+      wsSum.getCell('A3').font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF047857' } };
+      wsSum.getCell('A3').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsSum.getRow(3).height = 18;
+      for (let c = 1; c <= 6; c++) {
+        wsSum.getRow(3).getCell(c).border = { bottom: { style: 'medium', color: { argb: 'FF059669' } } };
       }
 
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, wsDetail, 'Rekap Pembayaran');
-      XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
+      // Sub-tabel 1: Per Metode Pembayaran
+      wsSum.mergeCells('A5:F5');
+      wsSum.getCell('A5').value = 'A. RINGKASAN PER METODE PEMBAYARAN';
+      wsSum.getCell('A5').font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF065F46' } };
+      wsSum.getRow(5).height = 20;
+
+      wsSum.mergeCells('A6:B6');
+      wsSum.mergeCells('C6:D6');
+      wsSum.mergeCells('E6:F6');
+      wsSum.getCell('A6').value = 'METODE PEMBAYARAN';
+      wsSum.getCell('C6').value = 'JUMLAH TRANSAKSI';
+      wsSum.getCell('E6').value = 'TOTAL NOMINAL MASUK';
+      wsSum.getRow(6).height = 24;
+      for (let c = 1; c <= 6; c++) {
+        const cell = wsSum.getRow(6).getCell(c);
+        cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.border = headerBorder;
+      }
+
+      const metodeRows = [
+        ['Transfer Bank', summary.countTransfer, nominalTransfer],
+        ['Tunai / Cash', summary.countTunai, nominalTunai],
+      ];
+      metodeRows.forEach((mRow, idx) => {
+        const rNum = 7 + idx;
+        wsSum.getRow(rNum).height = 21;
+        wsSum.mergeCells(`A${rNum}:B${rNum}`);
+        wsSum.mergeCells(`C${rNum}:D${rNum}`);
+        wsSum.mergeCells(`E${rNum}:F${rNum}`);
+        wsSum.getCell(`A${rNum}`).value = mRow[0];
+        wsSum.getCell(`C${rNum}`).value = mRow[1];
+        wsSum.getCell(`E${rNum}`).value = mRow[2];
+        for (let c = 1; c <= 6; c++) {
+          const cell = wsSum.getRow(rNum).getCell(c);
+          cell.border = thinBorder;
+          cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF1E293B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+        }
+        wsSum.getCell(`A${rNum}`).alignment = { horizontal: 'left', vertical: 'middle' };
+        wsSum.getCell(`C${rNum}`).alignment = { horizontal: 'center', vertical: 'middle' };
+        wsSum.getCell(`E${rNum}`).alignment = { horizontal: 'right', vertical: 'middle' };
+        wsSum.getCell(`E${rNum}`).numFmt = currencyFmt;
+      });
+
+      // Total Metode (Row 9)
+      wsSum.getRow(9).height = 23;
+      wsSum.mergeCells('A9:B9');
+      wsSum.mergeCells('C9:D9');
+      wsSum.mergeCells('E9:F9');
+      wsSum.getCell('A9').value = 'TOTAL';
+      wsSum.getCell('C9').value = { formula: 'SUM(C7:C8)', result: summary.countTransaksi };
+      wsSum.getCell('E9').value = { formula: 'SUM(E7:E8)', result: summary.totalNominal };
+      for (let c = 1; c <= 6; c++) {
+        const cell = wsSum.getRow(9).getCell(c);
+        cell.border = totalBorder;
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF065F46' } };
+      }
+      wsSum.getCell('A9').alignment = { horizontal: 'left', vertical: 'middle' };
+      wsSum.getCell('C9').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsSum.getCell('E9').alignment = { horizontal: 'right', vertical: 'middle' };
+      wsSum.getCell('E9').numFmt = currencyFmt;
+
+      // Sub-tabel 2: Per Jalur Pendaftaran
+      wsSum.mergeCells('A11:F11');
+      wsSum.getCell('A11').value = 'B. RINGKASAN PER JALUR PENDAFTARAN';
+      wsSum.getCell('A11').font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF065F46' } };
+      wsSum.getRow(11).height = 20;
+
+      const jalurHeaders = ['JALUR', 'JUMLAH MURID', 'LUNAS', 'CICILAN', 'TOTAL MASUK', 'SISA TAGIHAN'];
+      wsSum.getRow(12).height = 24;
+      jalurHeaders.forEach((h, i) => {
+        const cell = wsSum.getRow(12).getCell(i + 1);
+        cell.value = h;
+        cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = headerBorder;
+      });
+
+      const jalurDataStart = 13;
+      jalurEntries.forEach(([jalur, s], idx) => {
+        const rNum = jalurDataStart + idx;
+        const row = wsSum.getRow(rNum);
+        row.height = 21;
+        const vals = [jalur, s.count, s.lunas, s.cicilan, s.masuk, s.sisa];
+        vals.forEach((v, ci) => {
+          const cell = row.getCell(ci + 1);
+          cell.value = v;
+          cell.border = thinBorder;
+          cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF1E293B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+          if (ci === 0) cell.alignment = { horizontal: 'left', vertical: 'middle' };
+          else if (ci <= 3) cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          else {
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            cell.numFmt = currencyFmt;
+            if (ci === 4) cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF047857' } };
+          }
+        });
+      });
+
+      const jalurTotalRowNum = jalurDataStart + jalurEntries.length;
+      const jTotRow = wsSum.getRow(jalurTotalRowNum);
+      jTotRow.height = 23;
+      jTotRow.getCell(1).value = 'TOTAL';
+      if (jalurEntries.length > 0) {
+        const endR = jalurTotalRowNum - 1;
+        jTotRow.getCell(2).value = { formula: `SUM(B${jalurDataStart}:B${endR})`, result: summary.countTransaksi };
+        jTotRow.getCell(3).value = { formula: `SUM(C${jalurDataStart}:C${endR})`, result: summary.countLunas };
+        jTotRow.getCell(4).value = { formula: `SUM(D${jalurDataStart}:D${endR})`, result: summary.countCicilan };
+        jTotRow.getCell(5).value = { formula: `SUM(E${jalurDataStart}:E${endR})`, result: summary.totalNominal };
+        jTotRow.getCell(6).value = { formula: `SUM(F${jalurDataStart}:F${endR})`, result: totalSisaAll };
+      } else {
+        for (let c = 2; c <= 6; c++) jTotRow.getCell(c).value = 0;
+      }
+      for (let c = 1; c <= 6; c++) {
+        const cell = jTotRow.getCell(c);
+        cell.border = totalBorder;
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF065F46' } };
+        if (c === 1) cell.alignment = { horizontal: 'left', vertical: 'middle' };
+        else if (c <= 4) cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        else {
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          cell.numFmt = currencyFmt;
+        }
+      }
+
+      // 3 Tanda Tangan di Sheet Ringkasan juga
+      const sumSignStart = jalurTotalRowNum + 3;
+      wsSum.mergeCells(`A${sumSignStart}:B${sumSignStart}`);
+      wsSum.mergeCells(`C${sumSignStart}:D${sumSignStart}`);
+      wsSum.mergeCells(`E${sumSignStart}:F${sumSignStart}`);
+      wsSum.getCell(`A${sumSignStart}`).value = 'Mengetahui,';
+      wsSum.getCell(`C${sumSignStart}`).value = 'Mengetahui,';
+      wsSum.getCell(`E${sumSignStart}`).value = `Singosari, ${tglCetak}`;
+
+      const sumRoleRow = sumSignStart + 1;
+      wsSum.mergeCells(`A${sumRoleRow}:B${sumRoleRow}`);
+      wsSum.mergeCells(`C${sumRoleRow}:D${sumRoleRow}`);
+      wsSum.mergeCells(`E${sumRoleRow}:F${sumRoleRow}`);
+      wsSum.getCell(`A${sumRoleRow}`).value = 'Kepala Madrasah,';
+      wsSum.getCell(`C${sumRoleRow}`).value = 'Bendahara Yayasan,';
+      wsSum.getCell(`E${sumRoleRow}`).value = 'Bendahara SPMB,';
+
+      [sumSignStart, sumRoleRow].forEach((rNum) => {
+        wsSum.getRow(rNum).height = 17;
+        ['A', 'C', 'E'].forEach((col) => {
+          const cell = wsSum.getCell(`${col}${rNum}`);
+          cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF334155' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        });
+      });
+
+      for (let rNum = sumSignStart + 2; rNum <= sumSignStart + 5; rNum++) {
+        wsSum.getRow(rNum).height = 18;
+      }
+
+      const sumNameRow = sumSignStart + 6;
+      wsSum.getRow(sumNameRow).height = 20;
+      wsSum.mergeCells(`A${sumNameRow}:B${sumNameRow}`);
+      wsSum.mergeCells(`C${sumNameRow}:D${sumNameRow}`);
+      wsSum.mergeCells(`E${sumNameRow}:F${sumNameRow}`);
+      wsSum.getCell(`A${sumNameRow}`).value = 'Dwi Retno Palupi, M.Pd.';
+      wsSum.getCell(`C${sumNameRow}`).value = 'H. Moh. Mufid Habib, S.Ag';
+      wsSum.getCell(`E${sumNameRow}`).value = 'S. Nur Ainy, S.Pd.';
+
+      ['A', 'C', 'E'].forEach((col) => {
+        const cell = wsSum.getCell(`${col}${sumNameRow}`);
+        cell.font = {
+          name: 'Calibri',
+          size: 10,
+          bold: true,
+          underline: true,
+          color: { argb: 'FF0F172A' },
+        };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+
+      // Tulis buffer & download
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
 
       const cleanStart = startDate || 'awal';
       const cleanEnd = endDate || 'akhir';
       const filename = `Rekap_Pembayaran_SPMB_MTs01_${cleanStart}_sd_${cleanEnd}.xlsx`;
-      XLSX.writeFile(wb, filename);
+      saveAs(blob, filename);
 
       Swal.fire({
         icon: 'success',
-        title: 'Excel Berhasil Diunduh',
-        text: `File ${filename} telah tersimpan di perangkat Anda.`,
-        timer: 2000,
-        showConfirmButton: false
+        title: 'Excel Siap Cetak Berhasil Diunduh',
+        text: `File ${filename} sudah rapi dengan tabel bergaris & 3 tanda tangan.`,
+        timer: 2200,
+        showConfirmButton: false,
       });
     } catch (err: any) {
       console.error('Error generating Excel:', err);
