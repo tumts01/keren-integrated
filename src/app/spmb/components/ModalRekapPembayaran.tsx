@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import Swal from 'sweetalert2';
 
 interface ModalRekapPembayaranProps {
@@ -24,6 +25,11 @@ export default function ModalRekapPembayaran({
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
   }, []);
+  const currentMonthLabel = useMemo(() => {
+    const d = new Date();
+    const bulanPendek = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return `${bulanPendek[d.getMonth()]} ${d.getFullYear()}`;
+  }, []);
   const sevenDaysAgoStr = useMemo(() => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
@@ -44,6 +50,7 @@ export default function ModalRekapPembayaran({
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [groupMode, setGroupMode] = useState<'per_siswa' | 'per_transaksi'>('per_siswa');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
 
   // Helpers
   const formatRupiah = (num: number) => {
@@ -904,6 +911,193 @@ export default function ModalRekapPembayaran({
     }
   };
 
+  // Action: Direct Download Excel (.xlsx)
+  const handleDownloadExcel = () => {
+    try {
+      setIsGeneratingExcel(true);
+
+      const periodeLabel = startDate && endDate
+        ? `${formatTanggalIndo(startDate)} s/d ${formatTanggalIndo(endDate)}`
+        : startDate
+        ? `Mulai ${formatTanggalIndo(startDate)}`
+        : endDate
+        ? `Sampai ${formatTanggalIndo(endDate)}`
+        : 'Semua Periode Pendaftaran';
+
+      const tglCetak = new Date().toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
+
+      const totalTagihanAll = processedPayments.reduce((acc, p) => acc + (p.tagihan || 0), 0);
+      const totalSisaAll = processedPayments.reduce((acc, p) => acc + (p.sisa || 0), 0);
+
+      // Sheet 1: Rincian Pembayaran Masuk
+      const aoaDetail: any[][] = [
+        ['MTs ALMAARIF 01 SINGOSARI MALANG'],
+        ['LAPORAN REKAPITULASI PEMBAYARAN & DAFTAR ULANG (DPP) SPMB'],
+        [`Periode: ${periodeLabel} | Jalur: ${selectedJalur === 'semua' ? 'Semua Jalur' : selectedJalur.toUpperCase()} | Status: ${selectedStatus === 'semua' ? 'Semua' : selectedStatus.toUpperCase()} | Metode: ${selectedMetode === 'semua' ? 'Semua' : selectedMetode.toUpperCase()}`],
+        [`Dicetak pada: ${tglCetak} | Total Transaksi: ${summary.countTransaksi} Calon Murid (${summary.countLunas} Lunas, ${summary.countCicilan} Cicilan)`],
+        [],
+        [
+          'No',
+          'Tanggal Bayar',
+          'No. Pendaftaran',
+          'Nama Calon Murid',
+          'Jalur',
+          'Asal SD / MI',
+          'Metode',
+          'Status',
+          'Total Tagihan (Rp)',
+          'Nominal Masuk (Rp)',
+          'Sisa Tagihan (Rp)',
+          'Keterangan'
+        ],
+        ...processedPayments.map((p, idx) => [
+          idx + 1,
+          formatTanggalIndo(p.tanggalBayar),
+          p.nomorPendaftaran,
+          p.namaLengkap,
+          p.jalurPendaftaran,
+          p.asalSekolah,
+          p.metodeBayar,
+          p.statusBayar === 'lunas' ? 'LUNAS' : 'CICILAN',
+          p.tagihan || 0,
+          p.nominalMasuk || 0,
+          p.sisa || 0,
+          p.keterangan || '-'
+        ]),
+        [
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          'TOTAL',
+          totalTagihanAll,
+          summary.totalNominal,
+          totalSisaAll,
+          ''
+        ]
+      ];
+
+      const wsDetail = XLSX.utils.aoa_to_sheet(aoaDetail);
+      wsDetail['!cols'] = [
+        { wch: 5 },  // No
+        { wch: 18 }, // Tanggal Bayar
+        { wch: 18 }, // No. Pendaftaran
+        { wch: 30 }, // Nama
+        { wch: 14 }, // Jalur
+        { wch: 28 }, // Asal SD/MI
+        { wch: 12 }, // Metode
+        { wch: 11 }, // Status
+        { wch: 18 }, // Tagihan
+        { wch: 18 }, // Nominal Masuk
+        { wch: 18 }, // Sisa
+        { wch: 24 }  // Keterangan
+      ];
+
+      // Terapkan format angka ribuan (#,##0) pada kolom Tagihan (I), Nominal Masuk (J), Sisa (K)
+      const dataStartRow = 7; // 1-based Excel row (index 6)
+      const totalRowExcel = dataStartRow + processedPayments.length;
+      for (let r = dataStartRow; r <= totalRowExcel; r++) {
+        ['I', 'J', 'K'].forEach((col) => {
+          const cellRef = `${col}${r}`;
+          if (wsDetail[cellRef] && typeof wsDetail[cellRef].v === 'number') {
+            wsDetail[cellRef].z = '#,##0';
+          }
+        });
+      }
+
+      // Sheet 2: Ringkasan Keuangan (per Jalur & Metode)
+      const jalurMap = new Map<string, { count: number; lunas: number; cicilan: number; masuk: number; sisa: number }>();
+      let nominalTransfer = 0;
+      let nominalTunai = 0;
+
+      processedPayments.forEach((p) => {
+        const key = p.jalurPendaftaran || 'Reguler';
+        const cur = jalurMap.get(key) || { count: 0, lunas: 0, cicilan: 0, masuk: 0, sisa: 0 };
+        cur.count += 1;
+        if (p.statusBayar === 'lunas') cur.lunas += 1;
+        else cur.cicilan += 1;
+        cur.masuk += p.nominalMasuk || 0;
+        cur.sisa += p.sisa || 0;
+        jalurMap.set(key, cur);
+
+        const m = (p.metodeBayar || '').toLowerCase();
+        if (m.includes('tunai') || m.includes('cash')) nominalTunai += p.nominalMasuk || 0;
+        else nominalTransfer += p.nominalMasuk || 0;
+      });
+
+      const jalurEntries = Array.from(jalurMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+      const aoaSummary: any[][] = [
+        ['RINGKASAN PEMBAYARAN MASUK SPMB'],
+        [`Periode: ${periodeLabel}`],
+        [],
+        ['RINGKASAN PER METODE PEMBAYARAN'],
+        ['Metode', 'Jumlah Transaksi', 'Total Nominal Masuk (Rp)'],
+        ['Transfer Bank', summary.countTransfer, nominalTransfer],
+        ['Tunai / Cash', summary.countTunai, nominalTunai],
+        ['TOTAL', summary.countTransaksi, summary.totalNominal],
+        [],
+        ['RINGKASAN PER JALUR PENDAFTARAN'],
+        ['Jalur', 'Jumlah Murid', 'Lunas', 'Cicilan', 'Total Masuk (Rp)', 'Total Sisa Tagihan (Rp)'],
+        ...jalurEntries.map(([jalur, s]) => [jalur, s.count, s.lunas, s.cicilan, s.masuk, s.sisa]),
+        ['TOTAL', summary.countTransaksi, summary.countLunas, summary.countCicilan, summary.totalNominal, totalSisaAll]
+      ];
+
+      const wsSummary = XLSX.utils.aoa_to_sheet(aoaSummary);
+      wsSummary['!cols'] = [
+        { wch: 22 },
+        { wch: 18 },
+        { wch: 22 },
+        { wch: 12 },
+        { wch: 20 },
+        { wch: 22 }
+      ];
+
+      // Format angka ribuan di sheet Ringkasan
+      [6, 7, 8].forEach((r) => {
+        const cRef = `C${r}`;
+        if (wsSummary[cRef] && typeof wsSummary[cRef].v === 'number') wsSummary[cRef].z = '#,##0';
+      });
+      const jalurStart = 12;
+      const jalurEnd = jalurStart + jalurEntries.length;
+      for (let r = jalurStart; r <= jalurEnd; r++) {
+        ['E', 'F'].forEach((col) => {
+          const ref = `${col}${r}`;
+          if (wsSummary[ref] && typeof wsSummary[ref].v === 'number') wsSummary[ref].z = '#,##0';
+        });
+      }
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsDetail, 'Rekap Pembayaran');
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
+
+      const cleanStart = startDate || 'awal';
+      const cleanEnd = endDate || 'akhir';
+      const filename = `Rekap_Pembayaran_SPMB_MTs01_${cleanStart}_sd_${cleanEnd}.xlsx`;
+      XLSX.writeFile(wb, filename);
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Excel Berhasil Diunduh',
+        text: `File ${filename} telah tersimpan di perangkat Anda.`,
+        timer: 2000,
+        showConfirmButton: false
+      });
+    } catch (err: any) {
+      console.error('Error generating Excel:', err);
+      Swal.fire('Gagal Mengunduh Excel', err.message || 'Terjadi kesalahan saat membuat file Excel.', 'error');
+    } finally {
+      setIsGeneratingExcel(false);
+    }
+  };
+
   return (
     <div style={{
       position: 'fixed',
@@ -923,7 +1117,7 @@ export default function ModalRekapPembayaran({
         background: '#ffffff',
         borderRadius: '20px',
         width: '100%',
-        maxWidth: '700px',
+        maxWidth: '750px',
         maxHeight: '94vh',
         display: 'flex',
         flexDirection: 'column',
@@ -1045,7 +1239,7 @@ export default function ModalRekapPembayaran({
                   cursor: 'pointer'
                 }}
               >
-                Bulan Ini (Nov 2026)
+                Bulan Ini ({currentMonthLabel})
               </button>
               <button
                 type="button"
@@ -1302,7 +1496,7 @@ export default function ModalRekapPembayaran({
             Tutup
           </button>
 
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             {/* OPSI 1: CETAK / SAVE AS PDF DARI BROWSER */}
             <button
               type="button"
@@ -1312,7 +1506,7 @@ export default function ModalRekapPembayaran({
                 background: '#ffffff',
                 border: '1.5px solid #059669',
                 color: '#059669',
-                padding: '8px 18px',
+                padding: '8px 14px',
                 borderRadius: '8px',
                 fontSize: '12.5px',
                 fontWeight: 700,
@@ -1325,16 +1519,40 @@ export default function ModalRekapPembayaran({
               <i className="fas fa-print"></i> Cetak / Preview A4
             </button>
 
-            {/* OPSI 2: DOWNLOAD LANGSUNG SEBAGAI PDF (.pdf) */}
+            {/* OPSI 2: DOWNLOAD LANGSUNG SEBAGAI EXCEL (.xlsx) */}
+            <button
+              type="button"
+              onClick={handleDownloadExcel}
+              disabled={processedPayments.length === 0 || isGeneratingExcel}
+              style={{
+                background: '#15803d',
+                border: 'none',
+                color: '#ffffff',
+                padding: '8px 16px',
+                borderRadius: '8px',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: processedPayments.length === 0 || isGeneratingExcel ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                boxShadow: '0 2px 6px rgba(21, 128, 61, 0.25)'
+              }}
+            >
+              <i className={`fas ${isGeneratingExcel ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
+              {isGeneratingExcel ? 'Membuat Excel...' : 'Download Excel (.xlsx)'}
+            </button>
+
+            {/* OPSI 3: DOWNLOAD LANGSUNG SEBAGAI PDF (.pdf) */}
             <button
               type="button"
               onClick={handleDownloadDirectPdf}
               disabled={processedPayments.length === 0 || isGeneratingPdf}
               style={{
-                background: '#059669',
+                background: '#dc2626',
                 border: 'none',
                 color: '#ffffff',
-                padding: '8px 20px',
+                padding: '8px 16px',
                 borderRadius: '8px',
                 fontSize: '12.5px',
                 fontWeight: 700,
@@ -1342,7 +1560,7 @@ export default function ModalRekapPembayaran({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '7px',
-                boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)'
+                boxShadow: '0 2px 6px rgba(220, 38, 38, 0.25)'
               }}
             >
               <i className={`fas ${isGeneratingPdf ? 'fa-spinner fa-spin' : 'fa-file-pdf'}`}></i>
