@@ -1523,6 +1523,478 @@ export default function ModalRekapPembayaran({
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
       });
 
+      // ============================================================
+      // SHEET 3: REKAP POTONGAN PER JALUR LENGKAP DENGAN NAMA (JADI 1 SHEET)
+      // ============================================================
+      const potonganList: Array<{
+        nomorPendaftaran: string;
+        namaLengkap: string;
+        jalurPendaftaran: string;
+        asalSekolah: string;
+        biaya: number;
+        potongan: number;
+        tagihan: number;
+        keteranganPotongan: string;
+      }> = [];
+
+      data.forEach((item) => {
+        const potongan = Number(item.potonganDaftarUlang || 0);
+        if (potongan <= 0) return;
+
+        const biaya =
+          item.biayaDaftarUlang !== undefined && item.biayaDaftarUlang !== ''
+            ? Number(item.biayaDaftarUlang)
+            : 4500000;
+        const tagihan = Math.max(0, biaya - potongan);
+        const dibayar = Number(item.nominalDibayarDaftarUlang || 0);
+        const statusBayar = dibayar >= tagihan ? 'lunas' : 'cicilan';
+
+        if (
+          selectedJalur !== 'semua' &&
+          (item.jalurPendaftaran || '').toLowerCase() !== selectedJalur.toLowerCase()
+        ) {
+          return;
+        }
+        if (selectedStatus !== 'semua' && statusBayar !== selectedStatus) {
+          return;
+        }
+        const studentMetode = (item.metodeBayarDaftarUlang || 'transfer').toLowerCase();
+        if (selectedMetode !== 'semua' && studentMetode !== selectedMetode.toLowerCase()) {
+          return;
+        }
+        if (startDate || endDate) {
+          const riwayat =
+            Array.isArray(item.riwayatBuktiDaftarUlang) && item.riwayatBuktiDaftarUlang.length > 0
+              ? item.riwayatBuktiDaftarUlang
+              : [];
+          let tgl = getCleanDate(item.tglBayarDaftarUlang);
+          if (!tgl && riwayat.length > 0) tgl = getCleanDate(riwayat[riwayat.length - 1].waktu);
+          if (!tgl && item.timestamp) tgl = getCleanDate(item.timestamp);
+          if (tgl) {
+            if (startDate && tgl < startDate) return;
+            if (endDate && tgl > endDate) return;
+          }
+        }
+
+        potonganList.push({
+          nomorPendaftaran: item.nomorPendaftaran || '-',
+          namaLengkap: item.namaLengkap || '-',
+          jalurPendaftaran: item.jalurPendaftaran || 'Reguler',
+          asalSekolah: item.asalSekolah || '-',
+          biaya,
+          potongan,
+          tagihan,
+          keteranganPotongan:
+            item.keteranganPotongan || item.catatanDaftarUlang || 'Keringanan / Potongan',
+        });
+      });
+
+      const potByJalur = new Map<string, typeof potonganList>();
+      potonganList.forEach((p) => {
+        const key = p.jalurPendaftaran || 'Reguler';
+        const arr = potByJalur.get(key) || [];
+        arr.push(p);
+        potByJalur.set(key, arr);
+      });
+
+      const potJalurEntries = Array.from(potByJalur.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([jalur, items]) => [
+          jalur,
+          items.sort((a, b) => (a.namaLengkap || '').localeCompare(b.namaLengkap || '')),
+        ] as const);
+
+      const grandTotalBiayaPot = potonganList.reduce((acc, p) => acc + p.biaya, 0);
+      const grandTotalPotongan = potonganList.reduce((acc, p) => acc + p.potongan, 0);
+      const grandTotalTagihanPot = potonganList.reduce((acc, p) => acc + p.tagihan, 0);
+
+      const wsPot = wb.addWorksheet('Rekap Potongan', {
+        pageSetup: {
+          paperSize: 9, // A4
+          orientation: 'landscape',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+          horizontalCentered: true,
+          margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 },
+        },
+        views: [{ showGridLines: true }],
+      });
+
+      wsPot.columns = [
+        { width: 5.5 },  // A: No
+        { width: 16 },   // B: No. Daftar
+        { width: 28 },   // C: Nama Calon Murid
+        { width: 13.5 }, // D: Jalur
+        { width: 24 },   // E: Asal SD/MI
+        { width: 16 },   // F: Biaya Normal
+        { width: 17 },   // G: Nominal Potongan
+        { width: 16 },   // H: Tagihan Netto
+        { width: 26 },   // I: Keterangan Potongan
+      ];
+
+      // Kop Sheet 3
+      wsPot.mergeCells('A1:I1');
+      wsPot.getCell('A1').value = 'MTs ALMAARIF 01 SINGOSARI MALANG';
+      wsPot.getCell('A1').font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FF065F46' } };
+      wsPot.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsPot.getRow(1).height = 24;
+
+      wsPot.mergeCells('A2:I2');
+      wsPot.getCell('A2').value = 'REKAPITULASI POTONGAN / KERINGANAN BIAYA (DPP) PER JALUR - SPMB';
+      wsPot.getCell('A2').font = { name: 'Calibri', size: 11.5, bold: true, color: { argb: 'FF0F172A' } };
+      wsPot.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsPot.getRow(2).height = 20;
+
+      wsPot.mergeCells('A3:I3');
+      wsPot.getCell('A3').value = 'Jl. Masjid No. 33 Pagentan Singosari Malang 65153 • Telp: (0341) 458784 • Website: mtsalmaarif01.sch.id';
+      wsPot.getCell('A3').font = { name: 'Calibri', size: 9, color: { argb: 'FF64748B' } };
+      wsPot.getCell('A3').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsPot.getRow(3).height = 17;
+      for (let c = 1; c <= 9; c++) {
+        wsPot.getRow(3).getCell(c).border = { bottom: { style: 'medium', color: { argb: 'FF059669' } } };
+      }
+
+      wsPot.mergeCells('A4:I4');
+      wsPot.getCell('A4').value = `Periode: ${periodeLabel}   |   Jalur: ${
+        selectedJalur === 'semua' ? 'Semua Jalur' : selectedJalur.toUpperCase()
+      }   |   Dicetak: ${tglCetak}`;
+      wsPot.getCell('A4').font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF047857' } };
+      wsPot.getCell('A4').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+      wsPot.getCell('A4').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsPot.getRow(4).height = 20;
+
+      wsPot.mergeCells('A5:I5');
+      wsPot.getCell('A5').value = `Total Penerima Potongan: ${potonganList.length} Calon Murid (${potJalurEntries.length} Jalur)   •   Total Nominal Potongan: Rp ${formatRupiah(grandTotalPotongan)}`;
+      wsPot.getCell('A5').font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF065F46' } };
+      wsPot.getCell('A5').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0FDF4' } };
+      wsPot.getCell('A5').alignment = { horizontal: 'center', vertical: 'middle' };
+      wsPot.getRow(5).height = 20;
+      for (let c = 1; c <= 9; c++) {
+        wsPot.getRow(5).getCell(c).border = { bottom: { style: 'thin', color: { argb: 'FFA7F3D0' } } };
+      }
+
+      // --- BAGIAN A: RINGKASAN POTONGAN PER JALUR ---
+      let curRow = 7;
+      wsPot.mergeCells(`A${curRow}:I${curRow}`);
+      wsPot.getCell(`A${curRow}`).value = 'A. RINGKASAN POTONGAN PER JALUR';
+      wsPot.getCell(`A${curRow}`).font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF065F46' } };
+      wsPot.getRow(curRow).height = 20;
+      curRow++;
+
+      // Header Ringkasan Potongan
+      wsPot.getRow(curRow).height = 24;
+      wsPot.mergeCells(`B${curRow}:C${curRow}`);
+      wsPot.mergeCells(`E${curRow}:F${curRow}`);
+      wsPot.mergeCells(`H${curRow}:I${curRow}`);
+      wsPot.getCell(`A${curRow}`).value = 'NO';
+      wsPot.getCell(`B${curRow}`).value = 'JALUR PENDAFTARAN';
+      wsPot.getCell(`D${curRow}`).value = 'PENERIMA';
+      wsPot.getCell(`E${curRow}`).value = 'TOTAL BIAYA NORMAL';
+      wsPot.getCell(`G${curRow}`).value = 'TOTAL POTONGAN';
+      wsPot.getCell(`H${curRow}`).value = 'TOTAL TAGIHAN NETTO';
+      for (let c = 1; c <= 9; c++) {
+        const cell = wsPot.getRow(curRow).getCell(c);
+        cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = headerBorder;
+      }
+      curRow++;
+
+      const sumPotStart = curRow;
+      if (potJalurEntries.length === 0) {
+        wsPot.mergeCells(`A${curRow}:I${curRow}`);
+        wsPot.getCell(`A${curRow}`).value = 'Belum ada data calon murid yang menerima potongan pada filter ini.';
+        wsPot.getCell(`A${curRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+        wsPot.getCell(`A${curRow}`).font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF64748B' } };
+        wsPot.getRow(curRow).height = 22;
+        for (let c = 1; c <= 9; c++) wsPot.getRow(curRow).getCell(c).border = thinBorder;
+        curRow++;
+      } else {
+        potJalurEntries.forEach(([jalur, items], idx) => {
+          const sumBiaya = items.reduce((a, x) => a + x.biaya, 0);
+          const sumPot = items.reduce((a, x) => a + x.potongan, 0);
+          const sumTag = items.reduce((a, x) => a + x.tagihan, 0);
+
+          wsPot.getRow(curRow).height = 21;
+          wsPot.mergeCells(`B${curRow}:C${curRow}`);
+          wsPot.mergeCells(`E${curRow}:F${curRow}`);
+          wsPot.mergeCells(`H${curRow}:I${curRow}`);
+
+          wsPot.getCell(`A${curRow}`).value = idx + 1;
+          wsPot.getCell(`B${curRow}`).value = jalur;
+          wsPot.getCell(`D${curRow}`).value = items.length;
+          wsPot.getCell(`E${curRow}`).value = sumBiaya;
+          wsPot.getCell(`G${curRow}`).value = sumPot;
+          wsPot.getCell(`H${curRow}`).value = sumTag;
+
+          const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+          for (let c = 1; c <= 9; c++) {
+            const cell = wsPot.getRow(curRow).getCell(c);
+            cell.border = thinBorder;
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+            cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF1E293B' } };
+          }
+          wsPot.getCell(`A${curRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+          wsPot.getCell(`B${curRow}`).alignment = { horizontal: 'left', vertical: 'middle' };
+          wsPot.getCell(`B${curRow}`).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+          wsPot.getCell(`D${curRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+          wsPot.getCell(`E${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+          wsPot.getCell(`E${curRow}`).numFmt = currencyFmt;
+          wsPot.getCell(`G${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+          wsPot.getCell(`G${curRow}`).numFmt = currencyFmt;
+          wsPot.getCell(`G${curRow}`).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFB45309' } };
+          wsPot.getCell(`H${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+          wsPot.getCell(`H${curRow}`).numFmt = currencyFmt;
+          curRow++;
+        });
+
+        const sumPotEnd = curRow - 1;
+        wsPot.getRow(curRow).height = 24;
+        wsPot.mergeCells(`A${curRow}:C${curRow}`);
+        wsPot.mergeCells(`E${curRow}:F${curRow}`);
+        wsPot.mergeCells(`H${curRow}:I${curRow}`);
+        wsPot.getCell(`A${curRow}`).value = 'TOTAL KESELURUHAN POTONGAN';
+        wsPot.getCell(`D${curRow}`).value = {
+          formula: `SUM(D${sumPotStart}:D${sumPotEnd})`,
+          result: potonganList.length,
+        };
+        wsPot.getCell(`E${curRow}`).value = {
+          formula: `SUM(E${sumPotStart}:E${sumPotEnd})`,
+          result: grandTotalBiayaPot,
+        };
+        wsPot.getCell(`G${curRow}`).value = {
+          formula: `SUM(G${sumPotStart}:G${sumPotEnd})`,
+          result: grandTotalPotongan,
+        };
+        wsPot.getCell(`H${curRow}`).value = {
+          formula: `SUM(H${sumPotStart}:H${sumPotEnd})`,
+          result: grandTotalTagihanPot,
+        };
+        for (let c = 1; c <= 9; c++) {
+          const cell = wsPot.getRow(curRow).getCell(c);
+          cell.border = totalBorder;
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF065F46' } };
+        }
+        wsPot.getCell(`A${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+        wsPot.getCell(`D${curRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+        ['E', 'G', 'H'].forEach((col) => {
+          wsPot.getCell(`${col}${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+          wsPot.getCell(`${col}${curRow}`).numFmt = currencyFmt;
+        });
+        curRow++;
+      }
+
+      // --- BAGIAN B: DAFTAR LENGKAP PENERIMA POTONGAN PER JALUR ---
+      curRow += 1;
+      wsPot.mergeCells(`A${curRow}:I${curRow}`);
+      wsPot.getCell(`A${curRow}`).value = 'B. DAFTAR LENGKAP NAMA PENERIMA POTONGAN PER JALUR';
+      wsPot.getCell(`A${curRow}`).font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF065F46' } };
+      wsPot.getRow(curRow).height = 20;
+      curRow++;
+
+      const potDetailHeaders = [
+        'NO',
+        'NO. DAFTAR',
+        'NAMA CALON MURID',
+        'JALUR',
+        'ASAL SD / MI',
+        'BIAYA NORMAL',
+        'NOMINAL POTONGAN',
+        'TAGIHAN NETTO',
+        'KETERANGAN POTONGAN',
+      ];
+      wsPot.getRow(curRow).height = 26;
+      potDetailHeaders.forEach((h, i) => {
+        const cell = wsPot.getRow(curRow).getCell(i + 1);
+        cell.value = h;
+        cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = headerBorder;
+      });
+      curRow++;
+
+      if (potJalurEntries.length === 0) {
+        wsPot.mergeCells(`A${curRow}:I${curRow}`);
+        wsPot.getCell(`A${curRow}`).value = 'Tidak ada rincian nama penerima potongan.';
+        wsPot.getCell(`A${curRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+        wsPot.getCell(`A${curRow}`).font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF64748B' } };
+        wsPot.getRow(curRow).height = 22;
+        for (let c = 1; c <= 9; c++) wsPot.getRow(curRow).getCell(c).border = thinBorder;
+        curRow++;
+      } else {
+        let globalNo = 1;
+        const subtotalRowNums: number[] = [];
+
+        potJalurEntries.forEach(([jalur, items]) => {
+          // Banner sub-kelompok per jalur
+          wsPot.mergeCells(`A${curRow}:I${curRow}`);
+          wsPot.getCell(`A${curRow}`).value = `JALUR: ${jalur.toUpperCase()} (${items.length} Calon Murid)`;
+          wsPot.getCell(`A${curRow}`).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF065F46' } };
+          wsPot.getCell(`A${curRow}`).alignment = { horizontal: 'left', vertical: 'middle' };
+          wsPot.getRow(curRow).height = 21;
+          for (let c = 1; c <= 9; c++) {
+            const cell = wsPot.getRow(curRow).getCell(c);
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+            cell.border = thinBorder;
+          }
+          curRow++;
+
+          const grpStart = curRow;
+          items.forEach((p, idx) => {
+            const row = wsPot.getRow(curRow);
+            row.height = 22;
+            const rowBg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+            const vals = [
+              globalNo++,
+              p.nomorPendaftaran,
+              p.namaLengkap,
+              p.jalurPendaftaran,
+              p.asalSekolah,
+              p.biaya,
+              p.potongan,
+              p.tagihan,
+              p.keteranganPotongan,
+            ];
+            vals.forEach((v, ci) => {
+              const cell = row.getCell(ci + 1);
+              cell.value = v;
+              cell.border = thinBorder;
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+              cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF1E293B' } };
+              if (ci === 0 || ci === 1 || ci === 3) {
+                cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+              } else if (ci === 2) {
+                cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+                cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+              } else if (ci === 4 || ci === 8) {
+                cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+              } else {
+                cell.alignment = { horizontal: 'right', vertical: 'middle' };
+                cell.numFmt = currencyFmt;
+                if (ci === 6) {
+                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+                  cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFB45309' } };
+                }
+              }
+            });
+            curRow++;
+          });
+
+          const grpEnd = curRow - 1;
+          const subBiaya = items.reduce((a, x) => a + x.biaya, 0);
+          const subPot = items.reduce((a, x) => a + x.potongan, 0);
+          const subTag = items.reduce((a, x) => a + x.tagihan, 0);
+
+          // Subtotal per Jalur
+          wsPot.getRow(curRow).height = 22;
+          wsPot.mergeCells(`A${curRow}:E${curRow}`);
+          wsPot.getCell(`A${curRow}`).value = `Subtotal Jalur ${jalur} (${items.length} Calon Murid)`;
+          wsPot.getCell(`F${curRow}`).value = { formula: `SUM(F${grpStart}:F${grpEnd})`, result: subBiaya };
+          wsPot.getCell(`G${curRow}`).value = { formula: `SUM(G${grpStart}:G${grpEnd})`, result: subPot };
+          wsPot.getCell(`H${curRow}`).value = { formula: `SUM(H${grpStart}:H${grpEnd})`, result: subTag };
+          wsPot.getCell(`I${curRow}`).value = '';
+          for (let c = 1; c <= 9; c++) {
+            const cell = wsPot.getRow(curRow).getCell(c);
+            cell.border = thinBorder;
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+            cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+          }
+          wsPot.getCell(`A${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+          ['F', 'G', 'H'].forEach((col) => {
+            wsPot.getCell(`${col}${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+            wsPot.getCell(`${col}${curRow}`).numFmt = currencyFmt;
+          });
+          wsPot.getCell(`G${curRow}`).font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFB45309' } };
+          subtotalRowNums.push(curRow);
+          curRow++;
+        });
+
+        // Grand Total Potongan (menjumlahkan seluruh baris subtotal jalur)
+        wsPot.getRow(curRow).height = 26;
+        wsPot.mergeCells(`A${curRow}:E${curRow}`);
+        wsPot.getCell(`A${curRow}`).value = `GRAND TOTAL POTONGAN SELURUH JALUR (${potonganList.length} Calon Murid)`;
+        wsPot.getCell(`F${curRow}`).value = {
+          formula: `SUM(${subtotalRowNums.map((r) => `F${r}`).join(',')})`,
+          result: grandTotalBiayaPot,
+        };
+        wsPot.getCell(`G${curRow}`).value = {
+          formula: `SUM(${subtotalRowNums.map((r) => `G${r}`).join(',')})`,
+          result: grandTotalPotongan,
+        };
+        wsPot.getCell(`H${curRow}`).value = {
+          formula: `SUM(${subtotalRowNums.map((r) => `H${r}`).join(',')})`,
+          result: grandTotalTagihanPot,
+        };
+        wsPot.getCell(`I${curRow}`).value = '';
+        for (let c = 1; c <= 9; c++) {
+          const cell = wsPot.getRow(curRow).getCell(c);
+          cell.border = totalBorder;
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+          cell.font = { name: 'Calibri', size: c === 7 ? 10.5 : 9.5, bold: true, color: { argb: 'FF065F46' } };
+        }
+        wsPot.getCell(`A${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+        ['F', 'G', 'H'].forEach((col) => {
+          wsPot.getCell(`${col}${curRow}`).alignment = { horizontal: 'right', vertical: 'middle' };
+          wsPot.getCell(`${col}${curRow}`).numFmt = currencyFmt;
+        });
+        curRow++;
+      }
+
+      // 3 Tanda Tangan Sejajar di Sheet 3
+      const potSignStart = curRow + 2;
+      wsPot.mergeCells(`A${potSignStart}:C${potSignStart}`);
+      wsPot.mergeCells(`D${potSignStart}:F${potSignStart}`);
+      wsPot.mergeCells(`G${potSignStart}:I${potSignStart}`);
+      wsPot.getCell(`A${potSignStart}`).value = 'Mengetahui,';
+      wsPot.getCell(`D${potSignStart}`).value = 'Mengetahui,';
+      wsPot.getCell(`G${potSignStart}`).value = `Singosari, ${tglCetak}`;
+
+      const potRoleRow = potSignStart + 1;
+      wsPot.mergeCells(`A${potRoleRow}:C${potRoleRow}`);
+      wsPot.mergeCells(`D${potRoleRow}:F${potRoleRow}`);
+      wsPot.mergeCells(`G${potRoleRow}:I${potRoleRow}`);
+      wsPot.getCell(`A${potRoleRow}`).value = 'Kepala Madrasah,';
+      wsPot.getCell(`D${potRoleRow}`).value = 'Bendahara Yayasan,';
+      wsPot.getCell(`G${potRoleRow}`).value = 'Bendahara SPMB,';
+
+      [potSignStart, potRoleRow].forEach((rNum) => {
+        wsPot.getRow(rNum).height = 17;
+        ['A', 'D', 'G'].forEach((col) => {
+          const cell = wsPot.getCell(`${col}${rNum}`);
+          cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF334155' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        });
+      });
+
+      for (let rNum = potSignStart + 2; rNum <= potSignStart + 5; rNum++) {
+        wsPot.getRow(rNum).height = 18;
+      }
+
+      const potNameRow = potSignStart + 6;
+      wsPot.getRow(potNameRow).height = 20;
+      wsPot.mergeCells(`A${potNameRow}:C${potNameRow}`);
+      wsPot.mergeCells(`D${potNameRow}:F${potNameRow}`);
+      wsPot.mergeCells(`G${potNameRow}:I${potNameRow}`);
+      wsPot.getCell(`A${potNameRow}`).value = 'Dwi Retno Palupi, M.Pd.';
+      wsPot.getCell(`D${potNameRow}`).value = 'H. Moh. Mufid Habib, S.Ag';
+      wsPot.getCell(`G${potNameRow}`).value = 'S. Nur Ainy, S.Pd.';
+
+      ['A', 'D', 'G'].forEach((col) => {
+        const cell = wsPot.getCell(`${col}${potNameRow}`);
+        cell.font = {
+          name: 'Calibri',
+          size: 10.5,
+          bold: true,
+          underline: true,
+          color: { argb: 'FF0F172A' },
+        };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+
       // Tulis buffer & download
       const buffer = await wb.xlsx.writeBuffer();
       const blob = new Blob([buffer], {
