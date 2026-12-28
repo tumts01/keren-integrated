@@ -1173,6 +1173,134 @@ const STANDARD_KEYS = [
   'LINK FOTO TERBARU', 'LINK URL FOTO 1', 'LINK URL FOTO 2'
 ];
 
+type EditSectionDef = {
+  id: string;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  accent: string;
+  bg: string;
+  keys: string[];
+  matchKeyword?: (upperKey: string) => boolean;
+};
+
+const EDIT_SECTIONS: EditSectionDef[] = [
+  {
+    id: 'identitas',
+    label: 'Identitas Siswa',
+    shortLabel: 'Identitas',
+    icon: 'fa-user',
+    accent: '#059669',
+    bg: '#ecfdf5',
+    keys: [
+      'ID SISWA', 'NAMA', 'NISN', 'NISM', 'NIK', 'NRP',
+      'JENIS KELAMIN', 'TEMPAT, TANGGAL LAHIR', 'AGAMA', 'USIA',
+      'STATUS SISWA', 'ANAK KE-', 'JUMLAH SAUDARA', 'STATUS ANAK',
+      'KIP', 'Alamat E-Mail'
+    ]
+  },
+  {
+    id: 'domisili',
+    label: 'Alamat & Domisili',
+    shortLabel: 'Alamat',
+    icon: 'fa-map-marker-alt',
+    accent: '#0284c7',
+    bg: '#f0f9ff',
+    keys: [
+      'NOMOR KK', 'DOMISILI', 'STATUS TEMPAT TINGGAL SISWA',
+      'ALAMAT ASAL SESUAI KK TERAKHIR', 'TRANSPORTASI KE SEKOLAH',
+      'JARAK TEMPAT TINGGAL - MADRASAH/SEKOLAH', 'WAKTU TEMPUH'
+    ]
+  },
+  {
+    id: 'ayah',
+    label: 'Data Ayah Kandung',
+    shortLabel: 'Data Ayah',
+    icon: 'fa-male',
+    accent: '#2563eb',
+    bg: '#eff6ff',
+    keys: [
+      'NAMA AYAH KANDUNG', 'NIK AYAH KANDUNG', 'TTL AYAH KANDUNG',
+      'STATUS AYAH KANDUNG', 'PENDIDIKAN TERAKHIR AYAH KANDUNG',
+      'PEKERJAAN AYAH KANDUNG', 'PENGHASILAN RATA-RATA PER BULAN AYAH KANDUNG',
+      'NOMOR TELEPON AYAH KANDUNG', 'ALAMAT AYAH KANDUNG'
+    ],
+    matchKeyword: (k) => k.includes('AYAH')
+  },
+  {
+    id: 'ibu',
+    label: 'Data Ibu Kandung',
+    shortLabel: 'Data Ibu',
+    icon: 'fa-female',
+    accent: '#db2777',
+    bg: '#fdf2f8',
+    keys: [
+      'NAMA IBU KANDUNG', 'NIK IBU KANDUNG', 'TTL IBU', 'TTL IBU KANDUNG',
+      'STATUS IBU KANDUNG', 'PENDIDIKAN TERAKHIR IBU KANDUNG',
+      'PEKERJAAN IBU KANDUNG', 'PENGHASILAN RATA-RATA PER BULAN IBU KANDUNG',
+      'NOMOR TELEPON IBU KANDUNG', 'ALAMAT IBU KANDUNG'
+    ],
+    matchKeyword: (k) => k.includes('IBU')
+  },
+  {
+    id: 'wali',
+    label: 'Data Wali',
+    shortLabel: 'Data Wali',
+    icon: 'fa-user-shield',
+    accent: '#7c3aed',
+    bg: '#f5f3ff',
+    keys: [
+      'NAMA WALI', 'NIK WALI', 'TTL WALI', 'STATUS WALI',
+      'PENDIDIKAN TERAKHIR WALI', 'PEKERJAAN WALI',
+      'PENGHASILAN RATA-RATA PER BULAN WALI', 'NOMOR TELEPON WALI', 'ALAMAT WALI'
+    ],
+    matchKeyword: (k) => k.includes('WALI')
+  },
+  {
+    id: 'akademik',
+    label: 'Akademik, Kelas & Rombel',
+    shortLabel: 'Akademik',
+    icon: 'fa-graduation-cap',
+    accent: '#d97706',
+    bg: '#fffbeb',
+    keys: [
+      'TAHUN AJARAN', 'ROMBEL', 'DITERIMA DI MTs KELAS', 'TANGGAL MASUK MTs/SMP',
+      'TAHUN BUKU INDUK',
+      'TA KELAS 7', 'ROMBEL KELAS 7', 'TA MUTASI KELAS 7',
+      'TA KELAS 8', 'ROMBEL KELAS 8', 'TA MUTASI KELAS 8',
+      'TA KELAS 9', 'ROMBEL KELAS 9',
+      'IJAZAH', 'NO. SERI IJAZAH MTs'
+    ],
+    matchKeyword: (k) => k.includes('ROMBEL') || k.includes('KELAS') || k.includes('IJAZAH MTS')
+  },
+  {
+    id: 'sekolah_mutasi',
+    label: 'Sekolah Asal, Mutasi & Lanjutan',
+    shortLabel: 'Sekolah & Mutasi',
+    icon: 'fa-school',
+    accent: '#0d9488',
+    bg: '#f0fdfa',
+    keys: [
+      'SD/MI', 'NPSN SD/MI', 'ALAMAT SD/MI', 'TAHUN LULUS SD/MI', 'NO SERI IJAZAH SD/MI',
+      'SMP/MTs SEBELUMNYA', 'NPSN/NSS/NSM SMP/MTs SEBELUMNYA',
+      'NOMOR SURAT MUTASI MASUK', 'TANGGAL MUTASI MASUK',
+      'TANGGAL MUTASI KELUAR', 'NOMOR SURAT MUTASI KELUAR',
+      'SMP/MTs TUJUAN', 'NPSN/NSM SMP/MTs TUJUAN', 'TANGGAL KELUAR',
+      'SMA/MA/SMK/MAK LANJUTAN', 'NPSN SMA/MA/SMK/MAK LANJUTAN'
+    ],
+    matchKeyword: (k) => k.includes('MUTASI') || k.includes('SD/MI') || k.includes('SEKOLAH') || k.includes('SMA')
+  },
+  {
+    id: 'foto_lainnya',
+    label: 'Foto & Data Lainnya',
+    shortLabel: 'Foto & Lainnya',
+    icon: 'fa-images',
+    accent: '#475569',
+    bg: '#f8fafc',
+    keys: ['LINK FOTO TERBARU', 'LINK URL FOTO 1', 'LINK URL FOTO 2']
+  }
+];
+
 // ===== CETAK KARTU PELAJAR MODAL =====
 function PrintKartuPelajarModal({
   allData,
@@ -1522,6 +1650,8 @@ export default function SiswaPage() {
   const [selectedSiswa, setSelectedSiswa] = useState<Siswa | null>(null);
   const [editingSiswa, setEditingSiswa] = useState<Siswa | null>(null);
   const [editMetadata, setEditMetadata] = useState<Record<string, string>>({});
+  const [editSearchField, setEditSearchField] = useState('');
+  const [editActiveSection, setEditActiveSection] = useState<string>('semua');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [selectedTahun, setSelectedTahun] = useState<string>('Semua');
   const [selectedTingkat, setSelectedTingkat] = useState<string>('Semua');
@@ -1579,6 +1709,8 @@ export default function SiswaPage() {
     });
     
     setEditMetadata(existing);
+    setEditSearchField('');
+    setEditActiveSection('semua');
   };
 
   const handleSaveEdit = async () => {
@@ -2327,68 +2459,284 @@ const handleExportMissingNisnNik = () => {
         )}
       </div>
 
-      {editingSiswa && (
-        <div className={styles.modalOverlay} onClick={() => !isSavingEdit && setEditingSiswa(null)} style={{ zIndex: 100 }}>
-          <div className={styles.modalCard} onClick={e => e.stopPropagation()} style={{ maxWidth: '800px', width: '90%', maxHeight: '90vh', overflowY: 'auto' }}>
-            <div className={styles.modalHeader}>
-              <h2><i className="fas fa-edit"></i> Edit Semua Data Siswa</h2>
-              <button className={styles.closeBtn} onClick={() => !isSavingEdit && setEditingSiswa(null)}>
-                <i className="fas fa-times"></i>
-              </button>
-            </div>
-            
-            <div style={{ padding: '20px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.9rem' }}>
-              Anda mengedit data mentah Supabase dari: <strong>{editingSiswa.nama}</strong>.<br/>
-              Harap berhati-hati saat mengubah nama kolom (key) atau menghapus data.
-            </div>
+      {editingSiswa && (() => {
+        const allKeys = Object.keys(editMetadata);
+        const assigned = new Set<string>();
 
-            <div className={styles.modalBody} style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {Object.keys(editMetadata).map((key) => (
-                <div key={key} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                  <div style={{ flex: '0 0 250px' }}>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>
-                      {key}
-                    </label>
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <input
-                      type="text"
-                      value={editMetadata[key]}
-                      onChange={(e) => setEditMetadata(prev => ({ ...prev, [key]: e.target.value }))}
-                      style={{
-                        width: '100%', padding: '8px 12px', borderRadius: '6px',
-                        border: '1px solid #cbd5e1', outline: 'none', color: '#0f172a'
-                      }}
-                    />
+        // 1. Petakan setiap key ke section yang tepat dengan urutan baku
+        const groupedSections = EDIT_SECTIONS.map((sec) => {
+          const ordered: string[] = [];
+          sec.keys.forEach((k) => {
+            if (k in editMetadata && !assigned.has(k)) {
+              ordered.push(k);
+              assigned.add(k);
+            }
+          });
+          return { ...sec, resolvedKeys: ordered };
+        });
+
+        // 2. Key tambahan yang belum masuk daftar baku dimasukkan ke grup yang cocok berdasar kata kunci
+        allKeys.forEach((k) => {
+          if (assigned.has(k)) return;
+          const upper = k.toUpperCase();
+          const matched = groupedSections.find((sec) => sec.matchKeyword && sec.matchKeyword(upper));
+          if (matched) {
+            matched.resolvedKeys.push(k);
+            assigned.add(k);
+          }
+        });
+
+        // 3. Sisanya masuk ke section "Foto & Data Lainnya" secara alfabetis agar tidak ada data hilang
+        const remaining = allKeys.filter((k) => !assigned.has(k)).sort((a, b) => a.localeCompare(b));
+        const lainnyaSec = groupedSections.find((s) => s.id === 'foto_lainnya');
+        if (lainnyaSec) {
+          lainnyaSec.resolvedKeys.push(...remaining);
+        }
+
+        const qField = editSearchField.trim().toLowerCase();
+        const visibleSections = groupedSections
+          .filter((sec) => editActiveSection === 'semua' || sec.id === editActiveSection)
+          .map((sec) => ({
+            ...sec,
+            filteredKeys: qField
+              ? sec.resolvedKeys.filter(
+                  (k) =>
+                    k.toLowerCase().includes(qField) ||
+                    String(editMetadata[k] || '').toLowerCase().includes(qField)
+                )
+              : sec.resolvedKeys
+          }))
+          .filter((sec) => sec.filteredKeys.length > 0);
+
+        const isFullWidthKey = (key: string) => {
+          const u = key.toUpperCase();
+          return u.includes('ALAMAT') || u.includes('LINK') || u.includes('JARAK');
+        };
+
+        return (
+          <div className={styles.modalOverlay} onClick={() => !isSavingEdit && setEditingSiswa(null)} style={{ zIndex: 100 }}>
+            <div
+              className={styles.modalCard}
+              onClick={e => e.stopPropagation()}
+              style={{
+                maxWidth: '940px',
+                width: '94%',
+                maxHeight: '92vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden'
+              }}
+            >
+              <div className={styles.modalHeader} style={{ flexShrink: 0 }}>
+                <div>
+                  <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <i className="fas fa-user-edit"></i> Edit Data Siswa
+                  </h2>
+                  <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '3px' }}>
+                    <strong>{editingSiswa.nama}</strong> • NIS: <strong>{editingSiswa.nis || '-'}</strong> • Kelas: <strong>{editingSiswa.rombel || '-'}</strong>
                   </div>
                 </div>
-              ))}
-            </div>
+                <button className={styles.closeBtn} onClick={() => !isSavingEdit && setEditingSiswa(null)}>
+                  <i className="fas fa-times"></i>
+                </button>
+              </div>
 
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', padding: '20px', borderTop: '1px solid #e2e8f0' }}>
-              <button
-                className="btn"
-                style={{ background: '#cbd5e1', color: '#334155' }}
-                onClick={() => setEditingSiswa(null)}
-                disabled={isSavingEdit}
-              >
-                Batal
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={handleSaveEdit}
-                disabled={isSavingEdit}
-              >
-                {isSavingEdit ? (
-                  <><i className="fas fa-spinner fa-spin" style={{ marginRight: '8px' }}></i> Menyimpan...</>
+              {/* Sticky Search & Category Tabs Bar */}
+              <div style={{
+                padding: '12px 20px',
+                background: '#f8fafc',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+                flexShrink: 0
+              }}>
+                <div style={{ position: 'relative' }}>
+                  <i className="fas fa-search" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', fontSize: '0.85rem' }}></i>
+                  <input
+                    type="text"
+                    value={editSearchField}
+                    onChange={(e) => setEditSearchField(e.target.value)}
+                    placeholder="Cari nama kolom atau isi data... (Cth: Ayah, Ibu, Telepon, NIK, Rombel, Alamat)"
+                    style={{
+                      width: '100%',
+                      padding: '9px 34px 9px 36px',
+                      borderRadius: '10px',
+                      border: '1.5px solid #cbd5e1',
+                      background: '#ffffff',
+                      fontSize: '0.88rem',
+                      color: '#0f172a',
+                      outline: 'none',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                  {editSearchField && (
+                    <button
+                      type="button"
+                      onClick={() => setEditSearchField('')}
+                      style={{
+                        position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
+                        background: '#e2e8f0', border: 'none', borderRadius: '50%', width: '20px', height: '20px',
+                        fontSize: '0.7rem', cursor: 'pointer', color: '#475569'
+                      }}
+                    >
+                      <i className="fas fa-times"></i>
+                    </button>
+                  )}
+                </div>
+
+                {/* Tab Navigasi Kelompok Data */}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setEditActiveSection('semua')}
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: '999px',
+                      border: '1px solid',
+                      borderColor: editActiveSection === 'semua' ? '#059669' : '#cbd5e1',
+                      background: editActiveSection === 'semua' ? '#059669' : '#ffffff',
+                      color: editActiveSection === 'semua' ? '#ffffff' : '#475569',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Semua ({allKeys.length})
+                  </button>
+                  {groupedSections.map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => setEditActiveSection(sec.id)}
+                      style={{
+                        padding: '5px 11px',
+                        borderRadius: '999px',
+                        border: '1px solid',
+                        borderColor: editActiveSection === sec.id ? sec.accent : '#cbd5e1',
+                        background: editActiveSection === sec.id ? sec.accent : '#ffffff',
+                        color: editActiveSection === sec.id ? '#ffffff' : '#475569',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <i className={`fas ${sec.icon}`} style={{ fontSize: '0.72rem' }}></i>
+                      <span>{sec.shortLabel}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Scrollable Grouped Fields */}
+              <div className={styles.modalBody} style={{ padding: '18px 20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {visibleSections.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b', fontSize: '0.9rem' }}>
+                    <i className="fas fa-search" style={{ fontSize: '1.5rem', marginBottom: '8px', display: 'block', color: '#94a3b8' }}></i>
+                    Tidak ditemukan kolom yang cocok dengan &ldquo;{editSearchField}&rdquo;.
+                  </div>
                 ) : (
-                  <><i className="fas fa-save" style={{ marginRight: '8px' }}></i> Simpan Perubahan</>
+                  visibleSections.map((sec) => (
+                    <div
+                      key={sec.id}
+                      style={{
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                        background: '#ffffff'
+                      }}
+                    >
+                      {/* Section Header */}
+                      <div style={{
+                        padding: '10px 14px',
+                        background: sec.bg,
+                        borderBottom: '1px solid #e2e8f0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '0.88rem', color: sec.accent }}>
+                          <i className={`fas ${sec.icon}`}></i>
+                          <span>{sec.label}</span>
+                        </div>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b' }}>
+                          {sec.filteredKeys.length} kolom
+                        </span>
+                      </div>
+
+                      {/* Responsive 2-Column Field Grid */}
+                      <div style={{
+                        padding: '14px',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                        gap: '12px 16px'
+                      }}>
+                        {sec.filteredKeys.map((key) => (
+                          <div
+                            key={key}
+                            style={{
+                              gridColumn: isFullWidthKey(key) ? '1 / -1' : undefined,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '4px'
+                            }}
+                          >
+                            <label style={{ fontSize: '0.76rem', fontWeight: 700, color: '#475569', letterSpacing: '0.2px' }}>
+                              {key}
+                            </label>
+                            <input
+                              type="text"
+                              value={editMetadata[key] ?? ''}
+                              onChange={(e) => setEditMetadata(prev => ({ ...prev, [key]: e.target.value }))}
+                              placeholder={`Isi ${key.toLowerCase()}...`}
+                              style={{
+                                width: '100%',
+                                padding: '8px 11px',
+                                borderRadius: '8px',
+                                border: '1px solid #cbd5e1',
+                                outline: 'none',
+                                color: '#0f172a',
+                                fontSize: '0.86rem',
+                                background: '#ffffff',
+                                boxSizing: 'border-box'
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))
                 )}
-              </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', padding: '14px 20px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', flexShrink: 0 }}>
+                <button
+                  className="btn"
+                  style={{ background: '#e2e8f0', color: '#334155' }}
+                  onClick={() => setEditingSiswa(null)}
+                  disabled={isSavingEdit}
+                >
+                  Batal
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleSaveEdit}
+                  disabled={isSavingEdit}
+                >
+                  {isSavingEdit ? (
+                    <><i className="fas fa-spinner fa-spin" style={{ marginRight: '8px' }}></i> Menyimpan...</>
+                  ) : (
+                    <><i className="fas fa-save" style={{ marginRight: '8px' }}></i> Simpan Perubahan</>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
     </div>
   );
