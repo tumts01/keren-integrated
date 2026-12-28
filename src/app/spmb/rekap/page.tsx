@@ -1904,6 +1904,32 @@ export default function RekapSpmb() {
                         )}
                       </div>
 
+                      {item.linkRapor && (
+                        <div style={{ marginTop: '6px' }}>
+                          <a
+                            href={item.linkRapor}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '4px 9px',
+                              borderRadius: '6px',
+                              background: '#fef2f2',
+                              border: '1px solid #fecaca',
+                              color: '#b91c1c',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                              textDecoration: 'none'
+                            }}
+                            title={item.namaFileRapor || 'Lihat file PDF Rapor yang diunggah orang tua'}
+                          >
+                            <i className="fas fa-file-pdf"></i> Lihat PDF Rapor
+                          </a>
+                        </div>
+                      )}
+
                       {/* Kotak Catatan Perbaikan Rapor untuk Orang Tua & Admin */}
                       {(item.statusVerifikasiRapor === 'perbaikan' || item.catatanVerifikasiRapor) && (
                         <div style={{

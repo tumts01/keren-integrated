@@ -90,6 +90,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(body.catatanVerifikasi !== undefined ? { catatan_verifikasi: body.catatanVerifikasi } : {}),
       ...(body.statusVerifikasiRapor !== undefined ? { status_verifikasi_rapor: body.statusVerifikasiRapor } : {}),
       ...(body.catatanVerifikasiRapor !== undefined ? { catatan_verifikasi_rapor: body.catatanVerifikasiRapor } : {}),
+      ...(body.linkRapor !== undefined ? { 'File Rapor': body.linkRapor } : {}),
+      ...(body.namaFileRapor !== undefined ? { nama_file_rapor: body.namaFileRapor } : {}),
+      ...(body.waktuUploadRapor !== undefined ? { waktu_upload_rapor: body.waktuUploadRapor } : {}),
       ...(body.statusKelulusan !== undefined ? {
         status_kelulusan: body.statusKelulusan,
         tgl_keputusan_penerimaan: body.statusKelulusan === 'proses' ? '' : new Date().toISOString()

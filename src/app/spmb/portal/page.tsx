@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Swal from 'sweetalert2';
 import LoadingScreen from '@/components/LoadingScreen';
 import { compressDocumentImage } from '@/lib/image-compression';
+import { compressPdfDocument, formatPdfSize } from '@/lib/pdf-compression';
 
 export default function SpmbPortalDashboard() {
   const router = useRouter();
@@ -14,6 +15,7 @@ export default function SpmbPortalDashboard() {
   const [copied, setCopied] = useState(false);
   const [copiedRekening, setCopiedRekening] = useState(false);
   const [uploadingBukti, setUploadingBukti] = useState(false);
+  const [uploadingRapor, setUploadingRapor] = useState(false);
   const [showBiodata, setShowBiodata] = useState(false);
   const [pengumumanList, setPengumumanList] = useState<any[]>([]);
 
@@ -102,6 +104,184 @@ export default function SpmbPortalDashboard() {
     navigator.clipboard.writeText('3686518888');
     setCopiedRekening(true);
     setTimeout(() => setCopiedRekening(false), 2500);
+  };
+
+  const handleUploadRaporPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Format Wajib PDF (.pdf)',
+        html: `
+          <p style="font-size: 13.5px; color: #334155; line-height: 1.55;">
+            Berkas Rapor Kelas 5 (Semester 1 &amp; 2) <strong>wajib berformat PDF (.pdf)</strong>.<br/><br/>
+            Jika berkas Anda masih berupa foto (JPG/PNG), silakan gabungkan terlebih dahulu menjadi 1 file PDF menggunakan aplikasi scan di HP (seperti CamScanner, Google Drive Scan, atau iLovePDF).
+          </p>
+        `,
+        confirmButtonColor: '#059669'
+      });
+      return;
+    }
+
+    if (file.size > 35 * 1024 * 1024) {
+      Swal.fire({
+        icon: 'warning',
+        title: 'Ukuran PDF Terlalu Besar',
+        text: `Ukuran file Anda (${formatPdfSize(file.size)}) melebihi batas maksimal 35 MB. Pastikan hanya halaman Rapor Kelas 5 (Semester 1 & 2) yang digabungkan.`,
+        confirmButtonColor: '#d97706'
+      });
+      return;
+    }
+
+    const originalSize = file.size;
+    const needsCompression = originalSize > 2.5 * 1024 * 1024;
+
+    try {
+      setUploadingRapor(true);
+      Swal.fire({
+        title: needsCompression ? 'Mengompresi PDF Rapor...' : 'Mengunggah PDF Rapor...',
+        html: `
+          <div style="font-size: 13px; color: #475569;">
+            <div style="font-weight: 700; color: #0f172a; margin-bottom: 6px; word-break: break-all;">${file.name} (${formatPdfSize(originalSize)})</div>
+            <div id="swal-pdf-progress" style="color: #059669; font-weight: 600;">
+              ${needsCompression ? 'Ukuran PDF cukup besar, sistem sedang mengompresi otomatis agar tetap jelas & ringan...' : 'Sedang mengirim berkas PDF ke server madrasah...'}
+            </div>
+          </div>
+        `,
+        allowOutsideClick: false,
+        didOpen: () => {
+          Swal.showLoading();
+        }
+      });
+
+      let finalFile = file;
+      let compressInfoHtml = '';
+
+      if (needsCompression) {
+        try {
+          const result = await compressPdfDocument(file, {
+            triggerBytes: 2.5 * 1024 * 1024,
+            targetMaxBytes: 3.2 * 1024 * 1024,
+            onProgress: ({ message }) => {
+              const el = document.getElementById('swal-pdf-progress');
+              if (el) el.textContent = message;
+            }
+          });
+          finalFile = result.file;
+          if (result.isCompressed) {
+            compressInfoHtml = `
+              <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; color: #065f46;">
+                <i class="fas fa-compress-arrows-alt" style="margin-right: 5px;"></i>
+                <strong>Auto-Compress Aktif:</strong> ${formatPdfSize(result.originalSize)} &rarr; <strong>${formatPdfSize(result.compressedSize)}</strong> (hemat ${result.ratioPercent}%)
+              </div>
+            `;
+          }
+        } catch (compErr) {
+          console.warn('Auto-compress PDF gagal, mencoba file asli:', compErr);
+        }
+      }
+
+      // Pastikan ukuran akhir aman melewati batas upload server (~4.2 MB)
+      if (finalFile.size > 4.2 * 1024 * 1024) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'Ukuran PDF Masih Terlalu Besar',
+          html: `
+            <p style="font-size: 13.5px; color: #334155; line-height: 1.5;">
+              Setelah dikompresi otomatis, ukuran PDF masih <strong>${formatPdfSize(finalFile.size)}</strong> (maksimal 4 MB).<br/><br/>
+              Mohon pastikan file hanya berisi halaman nilai <strong>Rapor Kelas 5 Semester 1 &amp; 2</strong> saja, atau kirimkan langsung via WhatsApp Panitia SPMB.
+            </p>
+          `,
+          confirmButtonColor: '#d97706'
+        });
+        return;
+      }
+
+      const progressEl = document.getElementById('swal-pdf-progress');
+      if (progressEl) {
+        progressEl.textContent = `Mengunggah PDF (${formatPdfSize(finalFile.size)}) ke Google Drive Madrasah...`;
+      }
+
+      const safeNoReg = String(data.nomorPendaftaran || data.id || 'SPMB').replace(/[^a-zA-Z0-9_-]/g, '');
+      const safeNama = String(data.namaLengkap || 'Murid')
+        .trim()
+        .replace(/[^a-zA-Z0-9\s_-]/g, '')
+        .replace(/\s+/g, '_')
+        .slice(0, 40);
+      const renamedFile = new File([finalFile], `Rapor_${safeNoReg}_${safeNama}.pdf`, {
+        type: 'application/pdf',
+        lastModified: Date.now()
+      });
+
+      const formData = new FormData();
+      formData.append('file', renamedFile);
+      formData.append('type', 'rapor');
+
+      const uploadRes = await fetch('/api/spmb/upload', {
+        method: 'POST',
+        body: formData
+      });
+      const uploadJson = await uploadRes.json();
+
+      if (!uploadRes.ok || !uploadJson.success || !uploadJson.link) {
+        throw new Error(uploadJson.error || 'Gagal mengunggah PDF rapor ke server.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const nextStatusRapor = data.statusVerifikasiRapor === 'perbaikan' ? 'menunggu' : (data.statusVerifikasiRapor || 'menunggu');
+
+      const patchRes = await fetch(`/api/spmb/${data.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          linkRapor: uploadJson.link,
+          namaFileRapor: renamedFile.name,
+          waktuUploadRapor: nowIso,
+          statusVerifikasiRapor: nextStatusRapor
+        })
+      });
+      const patchJson = await patchRes.json();
+
+      if (!patchRes.ok || !patchJson.success) {
+        throw new Error(patchJson.error || 'Gagal menyimpan tautan berkas rapor.');
+      }
+
+      const updated = {
+        ...data,
+        linkRapor: uploadJson.link,
+        namaFileRapor: renamedFile.name,
+        waktuUploadRapor: nowIso,
+        statusVerifikasiRapor: nextStatusRapor
+      };
+      setData(updated);
+      localStorage.setItem('spmb_session', JSON.stringify(updated));
+
+      Swal.fire({
+        icon: 'success',
+        title: 'PDF Rapor Berhasil Diunggah!',
+        html: `
+          ${compressInfoHtml}
+          <p style="font-size: 13.5px; color: #334155; line-height: 1.5; margin: 0;">
+            Berkas <strong>Rapor Kelas 5 (Semester 1 &amp; 2)</strong> ananda <strong>${data.namaLengkap}</strong> telah tersimpan di sistem dan sedang menunggu verifikasi Panitia SPMB.
+          </p>
+        `,
+        confirmButtonText: 'Selesai',
+        confirmButtonColor: '#059669'
+      });
+    } catch (err: any) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal Mengunggah Rapor',
+        text: err?.message || 'Terjadi kesalahan saat memproses file PDF.',
+        confirmButtonColor: '#ef4444'
+      });
+    } finally {
+      setUploadingRapor(false);
+    }
   };
 
     const handleUploadBuktiDaftarUlang = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -785,8 +965,8 @@ export default function SpmbPortalDashboard() {
 
         {/* Card Pengumpulan Berkas Rapor */}
         <div style={{
-          background: statusVerifikasiRapor === 'valid' ? '#f0fdf4' : statusVerifikasiRapor === 'perbaikan' ? '#fff5f5' : '#fffbeb',
-          border: `1.5px solid ${statusVerifikasiRapor === 'valid' ? '#86efac' : statusVerifikasiRapor === 'perbaikan' ? '#fecaca' : '#fde68a'}`,
+          background: statusVerifikasiRapor === 'valid' ? '#f0fdf4' : statusVerifikasiRapor === 'perbaikan' ? '#fff5f5' : (data.linkRapor ? '#f0f9ff' : '#fffbeb'),
+          border: `1.5px solid ${statusVerifikasiRapor === 'valid' ? '#86efac' : statusVerifikasiRapor === 'perbaikan' ? '#fecaca' : (data.linkRapor ? '#bae6fd' : '#fde68a')}`,
           borderRadius: '16px',
           padding: '22px 24px',
           marginBottom: '24px',
@@ -798,134 +978,234 @@ export default function SpmbPortalDashboard() {
                 width: '44px',
                 height: '44px',
                 borderRadius: '12px',
-                background: statusVerifikasiRapor === 'valid' ? '#dcfce7' : statusVerifikasiRapor === 'perbaikan' ? '#fee2e2' : '#fef3c7',
-                color: statusVerifikasiRapor === 'valid' ? '#15803d' : statusVerifikasiRapor === 'perbaikan' ? '#ef4444' : '#d97706',
+                background: statusVerifikasiRapor === 'valid' ? '#dcfce7' : statusVerifikasiRapor === 'perbaikan' ? '#fee2e2' : (data.linkRapor ? '#e0f2fe' : '#fef3c7'),
+                color: statusVerifikasiRapor === 'valid' ? '#15803d' : statusVerifikasiRapor === 'perbaikan' ? '#ef4444' : (data.linkRapor ? '#0284c7' : '#d97706'),
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontSize: '1.3rem',
                 flexShrink: 0
               }}>
-                <i className={statusVerifikasiRapor === 'valid' ? 'fas fa-clipboard-check' : 'fas fa-file-invoice'}></i>
+                <i className={statusVerifikasiRapor === 'valid' ? 'fas fa-clipboard-check' : 'fas fa-file-pdf'}></i>
               </div>
               <div style={{ flex: 1 }}>
-                <h3 style={{ margin: '0 0 6px 0', fontSize: '15.5px', fontWeight: 800, color: statusVerifikasiRapor === 'valid' ? '#166534' : statusVerifikasiRapor === 'perbaikan' ? '#991b1b' : '#92400e' }}>
-                  {statusVerifikasiRapor === 'valid' 
-                    ? '✅ Berkas Rapor Telah Diverifikasi (VALID)' 
-                    : statusVerifikasiRapor === 'perbaikan' 
-                    ? '⚠️ Perbaikan Berkas Rapor' 
+                <h3 style={{ margin: '0 0 6px 0', fontSize: '15.5px', fontWeight: 800, color: statusVerifikasiRapor === 'valid' ? '#166534' : statusVerifikasiRapor === 'perbaikan' ? '#991b1b' : (data.linkRapor ? '#075985' : '#92400e') }}>
+                  {statusVerifikasiRapor === 'valid'
+                    ? '✅ Berkas Rapor Telah Diverifikasi (VALID)'
+                    : statusVerifikasiRapor === 'perbaikan'
+                    ? '⚠️ Perbaikan Berkas Rapor'
+                    : data.linkRapor
+                    ? '📄 PDF Rapor Terunggah — Menunggu Verifikasi Panitia'
                     : '📋 Pengumpulan Berkas Rapor Kelas 5 (Semester 1 & 2)'}
                 </h3>
 
                 {statusVerifikasiRapor === 'valid' ? (
-                  <p style={{ margin: 0, fontSize: '13.5px', color: '#166534', lineHeight: 1.5 }}>
-                    Alhamdulillah, berkas fotokopi / file <strong>Rapor Kelas 5 (Semester 1 &amp; 2)</strong> ananda <strong>{data.namaLengkap}</strong> telah diterima dan dinyatakan <strong>VALID &amp; LENGKAP</strong> oleh Panitia SPMB.
-                  </p>
-                ) : statusVerifikasiRapor === 'perbaikan' ? (
                   <div>
-                    <p style={{ margin: '0 0 8px 0', fontSize: '13.5px', color: '#991b1b', lineHeight: 1.5 }}>
-                      Terdapat catatan dari panitia mengenai berkas rapor Anda:
+                    <p style={{ margin: 0, fontSize: '13.5px', color: '#166534', lineHeight: 1.5 }}>
+                      Alhamdulillah, berkas fotokopi / file <strong>Rapor Kelas 5 (Semester 1 &amp; 2)</strong> ananda <strong>{data.namaLengkap}</strong> telah diterima dan dinyatakan <strong>VALID &amp; LENGKAP</strong> oleh Panitia SPMB.
                     </p>
-                    <div style={{ background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 14px', marginBottom: '12px', fontSize: '13px', color: '#7f1d1d', fontWeight: 600 }}>
-                      <i className="fas fa-exclamation-triangle" style={{ marginRight: '6px' }}></i>
-                      {data.catatanVerifikasiRapor || 'Foto/file rapor kurang jelas atau berkas semester 1/2 belum lengkap. Silakan kirim ulang.'}
-                    </div>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                      <a
-                        href={getWaUrl('085659735348', 'Pak Alfian', 'Berikut saya kirimkan perbaikan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 ananda.')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          background: '#15803d',
-                          color: 'white',
-                          padding: '8px 14px',
-                          borderRadius: '8px',
-                          fontSize: '12.5px',
-                          fontWeight: 700,
-                          textDecoration: 'none',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px'
-                        }}
-                      >
-                        <i className="fab fa-whatsapp"></i> Kirim Ulang ke Pak Alfian
-                      </a>
-                      <a
-                        href={getWaUrl('087859171158', 'Bu Izza', 'Berikut saya kirimkan perbaikan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 ananda.')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          background: '#047857',
-                          color: 'white',
-                          padding: '8px 14px',
-                          borderRadius: '8px',
-                          fontSize: '12.5px',
-                          fontWeight: 700,
-                          textDecoration: 'none',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px'
-                        }}
-                      >
-                        <i className="fab fa-whatsapp"></i> Kirim Ulang ke Bu Izza
-                      </a>
-                    </div>
+                    {data.linkRapor && (
+                      <div style={{ marginTop: '10px' }}>
+                        <a
+                          href={data.linkRapor}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            background: '#ffffff',
+                            border: '1px solid #86efac',
+                            color: '#15803d',
+                            padding: '7px 14px',
+                            borderRadius: '8px',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            textDecoration: 'none'
+                          }}
+                        >
+                          <i className="fas fa-file-pdf" style={{ color: '#dc2626' }}></i> Lihat File PDF Rapor
+                        </a>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div>
-                    <p style={{ margin: '0 0 10px 0', fontSize: '13.5px', color: '#78350f', lineHeight: 1.5 }}>
-                      Setelah mendaftar online, calon siswa wajib mengumpulkan berkas <strong>Fotokopi Rapor Kelas 5 (Semester 1 &amp; 2)</strong>. Pengumpulan dapat dilakukan dengan 2 pilihan:
-                    </p>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '13px', color: '#78350f' }}>
-                        <i className="fas fa-school" style={{ color: '#d97706', marginTop: '3px' }}></i>
-                        <div><strong>1. Secara Fisik:</strong> Diserahkan langsung ke Sekretariat Panitia SPMB di MTs Almaarif 01 Singosari.</div>
+                    {statusVerifikasiRapor === 'perbaikan' ? (
+                      <>
+                        <p style={{ margin: '0 0 8px 0', fontSize: '13.5px', color: '#991b1b', lineHeight: 1.5 }}>
+                          Terdapat catatan dari panitia mengenai berkas rapor Anda. Silakan unggah ulang file PDF rapor yang sudah diperbaiki:
+                        </p>
+                        <div style={{ background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 14px', marginBottom: '12px', fontSize: '13px', color: '#7f1d1d', fontWeight: 600 }}>
+                          <i className="fas fa-exclamation-triangle" style={{ marginRight: '6px' }}></i>
+                          {data.catatanVerifikasiRapor || 'File rapor kurang jelas atau berkas semester 1/2 belum lengkap. Silakan unggah ulang.'}
+                        </div>
+                      </>
+                    ) : data.linkRapor ? (
+                      <p style={{ margin: '0 0 10px 0', fontSize: '13.5px', color: '#0c4a6e', lineHeight: 1.5 }}>
+                        Terima kasih, file <strong>PDF Rapor Kelas 5 (Semester 1 &amp; 2)</strong> sudah berhasil diunggah dan sedang diperiksa oleh Panitia SPMB. Anda tetap dapat mengganti file bila diperlukan.
+                      </p>
+                    ) : (
+                      <p style={{ margin: '0 0 12px 0', fontSize: '13.5px', color: '#78350f', lineHeight: 1.5 }}>
+                        Silakan unggah berkas <strong>Rapor Kelas 5 (Semester 1 &amp; 2)</strong> secara mandiri langsung di bawah ini (atau serahkan fisik/WhatsApp ke panitia).
+                      </p>
+                    )}
+
+                    {/* Info file PDF yang sudah terunggah */}
+                    {data.linkRapor && (
+                      <div style={{
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '10px',
+                        padding: '10px 14px',
+                        marginBottom: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '10px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                          <i className="fas fa-file-pdf" style={{ fontSize: '1.4rem', color: '#dc2626', flexShrink: 0 }}></i>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '280px' }}>
+                              {data.namaFileRapor || 'Berkas_Rapor_Kelas_5.pdf'}
+                            </div>
+                            {data.waktuUploadRapor && (
+                              <div style={{ fontSize: '11.5px', color: '#64748b' }}>
+                                Diunggah: {new Date(data.waktuUploadRapor).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })} WIB
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <a
+                          href={data.linkRapor}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            background: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            color: '#1d4ed8',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px'
+                          }}
+                        >
+                          <i className="fas fa-external-link-alt"></i> Buka PDF
+                        </a>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '13px', color: '#78350f' }}>
-                        <i className="fab fa-whatsapp" style={{ color: '#16a34a', marginTop: '3px' }}></i>
-                        <div><strong>2. Secara Online / File:</strong> Foto atau PDF rapor dapat dikirimkan langsung ke nomor WhatsApp Panitia SPMB.</div>
+                    )}
+
+                    {/* Kotak Upload Mandiri PDF Rapor (Wajib PDF + Auto-Compress) */}
+                    <div style={{
+                      background: '#ffffff',
+                      border: `2px dashed ${statusVerifikasiRapor === 'perbaikan' ? '#fca5a5' : '#10b981'}`,
+                      borderRadius: '12px',
+                      padding: '14px 16px',
+                      marginBottom: '12px'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+                        <div style={{ flex: 1, minWidth: '200px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 800, color: '#0f172a' }}>
+                              Upload Mandiri Rapor di Portal
+                            </span>
+                            <span style={{ background: '#fee2e2', color: '#b91c1c', fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px' }}>
+                              WAJIB PDF
+                            </span>
+                            <span style={{ background: '#ecfdf5', color: '#047857', fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px' }}>
+                              ⚡ Auto-Compress
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#64748b', lineHeight: 1.45 }}>
+                            Gabungkan Rapor Kelas 5 (Sem 1 &amp; 2) dalam 1 file <strong>.PDF</strong>. Jika ukuran file terlalu besar (&gt; 2,5 MB), sistem akan otomatis mengompresinya agar tetap jelas terbaca.
+                          </div>
+                        </div>
+
+                        <label
+                          style={{
+                            background: uploadingRapor ? '#94a3b8' : 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                            color: '#ffffff',
+                            padding: '10px 16px',
+                            borderRadius: '10px',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            cursor: uploadingRapor ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            boxShadow: '0 4px 10px rgba(5, 150, 105, 0.25)',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          <i className={`fas ${uploadingRapor ? 'fa-spinner fa-spin' : 'fa-cloud-upload-alt'}`}></i>
+                          <span>
+                            {uploadingRapor
+                              ? 'Memproses PDF...'
+                              : data.linkRapor
+                              ? 'Upload Ulang PDF'
+                              : 'Pilih & Upload PDF Rapor'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            disabled={uploadingRapor}
+                            onChange={handleUploadRaporPdf}
+                            style={{ display: 'none' }}
+                          />
+                        </label>
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+
+                    {/* Opsi Alternatif: Fisik & WhatsApp Panitia */}
+                    <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>
+                      Atau opsi alternatif (kirim langsung ke Sekretariat / WhatsApp Panitia):
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       <a
-                        href={getWaUrl('085659735348', 'Pak Alfian', 'Berikut saya kirimkan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 untuk verifikasi pendaftaran ananda.')}
+                        href={getWaUrl('085659735348', 'Pak Alfian', statusVerifikasiRapor === 'perbaikan' ? 'Berikut saya kirimkan perbaikan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 ananda.' : 'Berikut saya kirimkan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 untuk verifikasi pendaftaran ananda.')}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
-                          background: '#15803d',
-                          color: 'white',
-                          padding: '9px 16px',
+                          background: '#ffffff',
+                          border: '1px solid #86efac',
+                          color: '#15803d',
+                          padding: '7px 13px',
                           borderRadius: '8px',
-                          fontSize: '12.5px',
+                          fontSize: '12px',
                           fontWeight: 700,
                           textDecoration: 'none',
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '6px',
-                          boxShadow: '0 2px 4px rgba(21, 128, 61, 0.2)'
+                          gap: '6px'
                         }}
                       >
-                        <i className="fab fa-whatsapp"></i> Kirim Rapor ke Pak Alfian
+                        <i className="fab fa-whatsapp"></i> WA Pak Alfian
                       </a>
                       <a
-                        href={getWaUrl('087859171158', 'Bu Izza', 'Berikut saya kirimkan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 untuk verifikasi pendaftaran ananda.')}
+                        href={getWaUrl('087859171158', 'Bu Izza', statusVerifikasiRapor === 'perbaikan' ? 'Berikut saya kirimkan perbaikan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 ananda.' : 'Berikut saya kirimkan berkas/dokumen FC Rapor Kelas 5 Semester 1 & 2 untuk verifikasi pendaftaran ananda.')}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
-                          background: '#047857',
-                          color: 'white',
-                          padding: '9px 16px',
+                          background: '#ffffff',
+                          border: '1px solid #86efac',
+                          color: '#047857',
+                          padding: '7px 13px',
                           borderRadius: '8px',
-                          fontSize: '12.5px',
+                          fontSize: '12px',
                           fontWeight: 700,
                           textDecoration: 'none',
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '6px',
-                          boxShadow: '0 2px 4px rgba(4, 120, 87, 0.2)'
+                          gap: '6px'
                         }}
                       >
-                        <i className="fab fa-whatsapp"></i> Kirim Rapor ke Bu Izza
+                        <i className="fab fa-whatsapp"></i> WA Bu Izza
                       </a>
                     </div>
                   </div>
@@ -940,11 +1220,11 @@ export default function SpmbPortalDashboard() {
                 borderRadius: '12px',
                 fontSize: '12px',
                 fontWeight: 800,
-                background: statusVerifikasiRapor === 'valid' ? '#dcfce7' : statusVerifikasiRapor === 'perbaikan' ? '#fee2e2' : '#fef3c7',
-                color: statusVerifikasiRapor === 'valid' ? '#15803d' : statusVerifikasiRapor === 'perbaikan' ? '#b91c1c' : '#b45309',
-                border: `1px solid ${statusVerifikasiRapor === 'valid' ? '#86efac' : statusVerifikasiRapor === 'perbaikan' ? '#fca5a5' : '#fde68a'}`
+                background: statusVerifikasiRapor === 'valid' ? '#dcfce7' : statusVerifikasiRapor === 'perbaikan' ? '#fee2e2' : (data.linkRapor ? '#e0f2fe' : '#fef3c7'),
+                color: statusVerifikasiRapor === 'valid' ? '#15803d' : statusVerifikasiRapor === 'perbaikan' ? '#b91c1c' : (data.linkRapor ? '#0369a1' : '#b45309'),
+                border: `1px solid ${statusVerifikasiRapor === 'valid' ? '#86efac' : statusVerifikasiRapor === 'perbaikan' ? '#fca5a5' : (data.linkRapor ? '#7dd3fc' : '#fde68a')}`
               }}>
-                Status: {statusVerifikasiRapor === 'valid' ? 'Valid' : statusVerifikasiRapor === 'perbaikan' ? 'Perlu Perbaikan' : 'Belum Dikumpulkan'}
+                Status: {statusVerifikasiRapor === 'valid' ? 'Valid' : statusVerifikasiRapor === 'perbaikan' ? 'Perlu Perbaikan' : (data.linkRapor ? 'Menunggu Verifikasi' : 'Belum Dikumpulkan')}
               </span>
             </div>
           </div>
@@ -1568,8 +1848,15 @@ export default function SpmbPortalDashboard() {
                     </span>
                   )}
                   {statusVerifikasiRapor === 'menunggu' && (
-                    <span style={{ background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
-                      Belum Dikumpulkan
+                    <span style={{
+                      background: data.linkRapor ? '#e0f2fe' : '#fef3c7',
+                      color: data.linkRapor ? '#0369a1' : '#b45309',
+                      padding: '2px 8px',
+                      borderRadius: '12px',
+                      fontSize: '11px',
+                      fontWeight: 700
+                    }}>
+                      {data.linkRapor ? 'PDF Terunggah (Menunggu Verifikasi)' : 'Belum Dikumpulkan'}
                     </span>
                   )}
                 </div>
@@ -1577,10 +1864,12 @@ export default function SpmbPortalDashboard() {
                   {statusVerifikasiRapor === 'valid' && 'Berkas FC Rapor Kelas 5 Semester 1 & 2 telah diterima dan dinyatakan VALID oleh panitia.'}
                   {statusVerifikasiRapor === 'perbaikan' && (
                     <span style={{ color: '#b91c1c', fontWeight: 600 }}>
-                      Catatan Panitia: {data.catatanVerifikasiRapor || 'Berkas rapor kurang jelas / perlu dikirim ulang. Hubungi panitia SPMB.'}
+                      Catatan Panitia: {data.catatanVerifikasiRapor || 'Berkas rapor kurang jelas / perlu dikirim ulang. Silakan unggah ulang PDF di atas.'}
                     </span>
                   )}
-                  {statusVerifikasiRapor === 'menunggu' && 'Calon siswa wajib mengumpulkan berkas Fotokopi Rapor Kelas 5 (Semester 1 & 2) secara fisik ke madrasah atau kirim via WhatsApp Panitia.'}
+                  {statusVerifikasiRapor === 'menunggu' && (data.linkRapor
+                    ? 'Berkas PDF Rapor Kelas 5 (Semester 1 & 2) telah diunggah mandiri dan sedang diperiksa oleh Panitia SPMB.'
+                    : 'Calon siswa wajib mengunggah berkas PDF Rapor Kelas 5 (Semester 1 & 2) secara mandiri di portal ini, atau menyerahkan ke panitia.')}
                 </p>
               </div>
             </div>

@@ -6,6 +6,8 @@ import {
   isValidPdfMagicBytes
 } from '@/lib/upload-security';
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   try {
     const formData = await req.formData();
@@ -35,9 +37,16 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
-    // Hanya izinkan Foto/Gambar dan Dokumen PDF
+    // Hanya izinkan Foto/Gambar dan Dokumen PDF (khusus rapor wajib PDF)
     const isImage = fileType.startsWith('image/') || /\.(jpe?g|png|webp|heic|bmp)$/i.test(fileName);
     const isPdf = fileType === 'application/pdf' || /\.pdf$/i.test(fileName);
+
+    if (type === 'rapor' && !isPdf) {
+      return NextResponse.json({
+        success: false,
+        error: 'Berkas rapor wajib berformat PDF (.pdf)! Silakan unggah file PDF.'
+      }, { status: 400 });
+    }
 
     if (!isImage && !isPdf) {
       return NextResponse.json({
@@ -56,11 +65,15 @@ export async function POST(req: Request) {
     const buffer = Buffer.from(arrayBuffer);
 
     // Validasi isi biner (magic bytes) agar berkas berbahaya tidak bisa menyamar memakai ekstensi JPG/PNG/PDF
-    const validBinary = (isImage && isValidImageMagicBytes(buffer)) || (isPdf && isValidPdfMagicBytes(buffer));
+    const validBinary = type === 'rapor'
+      ? (isPdf && isValidPdfMagicBytes(buffer))
+      : ((isImage && isValidImageMagicBytes(buffer)) || (isPdf && isValidPdfMagicBytes(buffer)));
     if (!validBinary) {
       return NextResponse.json({
         success: false,
-        error: 'Isi berkas tidak sesuai dengan format foto/PDF yang valid.'
+        error: type === 'rapor'
+          ? 'Isi berkas bukan dokumen PDF yang valid.'
+          : 'Isi berkas tidak sesuai dengan format foto/PDF yang valid.'
       }, { status: 400 });
     }
     
