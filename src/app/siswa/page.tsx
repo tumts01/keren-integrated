@@ -2532,8 +2532,8 @@ const handleExportMissingNisnNik = () => {
                   <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <i className="fas fa-user-edit"></i> Edit Data Siswa
                   </h2>
-                  <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '3px' }}>
-                    <strong>{editingSiswa.nama}</strong> • NIS: <strong>{editingSiswa.nis || '-'}</strong> • Kelas: <strong>{editingSiswa.rombel || '-'}</strong>
+                  <div style={{ fontSize: '0.84rem', color: 'rgba(255, 255, 255, 0.88)', marginTop: '4px' }}>
+                    <strong style={{ color: '#ffffff' }}>{editingSiswa.nama}</strong> • NIS: <strong style={{ color: '#fde68a' }}>{editingSiswa.nis || '-'}</strong> • Kelas: <strong style={{ color: '#fde68a' }}>{editingSiswa.rombel || '-'}</strong>
                   </div>
                 </div>
                 <button className={styles.closeBtn} onClick={() => !isSavingEdit && setEditingSiswa(null)}>
@@ -2632,7 +2632,7 @@ const handleExportMissingNisnNik = () => {
               </div>
 
               {/* Scrollable Grouped Fields */}
-              <div className={styles.modalBody} style={{ padding: '18px 20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div className={styles.modalBody} style={{ padding: '18px 20px', overflowY: 'auto', flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {visibleSections.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b', fontSize: '0.9rem' }}>
                     <i className="fas fa-search" style={{ fontSize: '1.5rem', marginBottom: '8px', display: 'block', color: '#94a3b8' }}></i>
@@ -2646,7 +2646,8 @@ const handleExportMissingNisnNik = () => {
                         border: '1px solid #e2e8f0',
                         borderRadius: '12px',
                         overflow: 'hidden',
-                        background: '#ffffff'
+                        background: '#ffffff',
+                        flexShrink: 0
                       }}
                     >
                       {/* Section Header */}
