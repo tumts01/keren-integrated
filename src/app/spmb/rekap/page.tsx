@@ -107,7 +107,11 @@ export default function RekapSpmb() {
       // Filter Verifikasi Rapor
       if (filterVerifikasiRapor !== 'semua') {
         const verifRapor = (item.statusVerifikasiRapor || 'menunggu').toLowerCase();
-        if (verifRapor !== filterVerifikasiRapor.toLowerCase()) {
+        if (filterVerifikasiRapor === 'uploaded_pending') {
+          if (!item.linkRapor || verifRapor === 'valid') return false;
+        } else if (filterVerifikasiRapor === 'has_pdf') {
+          if (!item.linkRapor) return false;
+        } else if (verifRapor !== filterVerifikasiRapor.toLowerCase()) {
           return false;
         }
       }
@@ -817,6 +821,25 @@ export default function RekapSpmb() {
                 <span style={{ fontSize: '0.78rem', background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }} title="Berkas Rapor Belum Lengkap / Belum Dikumpulkan">
                   Rapor Belum: {data.filter(d => (d.statusVerifikasiRapor || '').toLowerCase() !== 'valid' && (d.statusVerifikasiRapor || '').toLowerCase() !== 'perbaikan').length}
                 </span>
+                {data.some(d => Boolean(d.linkRapor)) && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterVerifikasiRapor(filterVerifikasiRapor === 'has_pdf' ? 'semua' : 'has_pdf')}
+                    style={{
+                      fontSize: '0.78rem',
+                      background: filterVerifikasiRapor === 'has_pdf' ? '#7c3aed' : '#f3e8ff',
+                      color: filterVerifikasiRapor === 'has_pdf' ? '#ffffff' : '#6d28d9',
+                      border: '1px solid #d8b4fe',
+                      padding: '2px 9px',
+                      borderRadius: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                    title="Klik untuk memfilter pendaftar yang mengunggah PDF Rapor secara mandiri di Portal Ortu"
+                  >
+                    📄 Upload Rapor Mandiri: {data.filter(d => Boolean(d.linkRapor)).length}
+                  </button>
+                )}
                 {data.some(d => (d.statusVerifikasiRapor || '').toLowerCase() === 'perbaikan') && (
                   <span style={{ fontSize: '0.78rem', background: '#fee2e2', color: '#b91c1c', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
                     Rapor Perbaikan: {data.filter(d => (d.statusVerifikasiRapor || '').toLowerCase() === 'perbaikan').length}
@@ -1286,6 +1309,8 @@ export default function RekapSpmb() {
               }}
             >
               <option value="semua">Semua Rapor</option>
+              <option value="uploaded_pending">📄 Sudah Upload PDF (Menunggu Verifikasi)</option>
+              <option value="has_pdf">📄 Semua yang Upload PDF Mandiri</option>
               <option value="menunggu">⏳ Belum Dikumpulkan</option>
               <option value="valid">✅ Rapor Valid</option>
               <option value="perbaikan">⚠️ Perbaikan Rapor</option>
@@ -2150,6 +2175,16 @@ export default function RekapSpmb() {
                         {item.linkAkta ? (
                           <button onClick={() => openViewer(item.linkAkta, `Akta - ${item.namaLengkap}`)} className={styles.btnView} title="Lihat Akta">
                             <i className="fas fa-child"></i> Akta
+                          </button>
+                        ) : null}
+                        {item.linkRapor ? (
+                          <button
+                            onClick={() => openViewer(item.linkRapor, `PDF Rapor - ${item.namaLengkap}`)}
+                            className={styles.btnView}
+                            style={{ background: '#fef2f2', color: '#b91c1c', borderColor: '#fecaca' }}
+                            title={item.namaFileRapor ? `Lihat Rapor: ${item.namaFileRapor}` : 'Lihat PDF Rapor Mandiri'}
+                          >
+                            <i className="fas fa-file-pdf"></i> Rapor
                           </button>
                         ) : null}
                       </div>
