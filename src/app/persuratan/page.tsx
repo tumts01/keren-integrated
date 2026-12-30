@@ -948,6 +948,7 @@ export default function PersuratanPage() {
 
   // === KELOLA TOPIK SURAT HANDLERS ===
   const handleOpenAddTopik = () => {
+    if (!isAdmin) return;
     setEditingTopik(null);
     setTopikKodeInput('');
     setTopikNamaInput('');
@@ -955,6 +956,7 @@ export default function PersuratanPage() {
   };
 
   const handleOpenEditTopik = (item: KodeSurat) => {
+    if (!isAdmin) return;
     setEditingTopik(item);
     setTopikKodeInput(item.kode);
     setTopikNamaInput(item.topik);
@@ -963,6 +965,7 @@ export default function PersuratanPage() {
 
   const handleSaveTopik = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) return;
     const kode = topikKodeInput.trim();
     const topik = topikNamaInput.trim();
     if (!kode || !topik) {
@@ -1014,6 +1017,7 @@ export default function PersuratanPage() {
   };
 
   const handleDeleteTopik = async (item: KodeSurat) => {
+    if (!isAdmin) return;
     const usedCount = topikUsageMap[item.topik.toLowerCase()] || 0;
     const confirmRes = await Swal.fire({
       icon: 'warning',

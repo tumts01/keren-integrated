@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { getGuruSessionFromRequest } from '@/lib/auth-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,6 +106,18 @@ export async function POST(request: Request) {
   try {
     const payload = await request.json();
     const { action, noSurat, ...data } = payload;
+
+    const adminOnlyActions = new Set(['delete', 'edit', 'add_topik', 'edit_topik', 'delete_topik']);
+    if (adminOnlyActions.has(action)) {
+      const session = await getGuruSessionFromRequest(request);
+      const role = String(session?.role || '').trim().toLowerCase();
+      if (!session || !role.includes('admin')) {
+        return NextResponse.json(
+          { success: false, error: 'Akses ditolak. Fitur ini khusus untuk Admin.' },
+          { status: 403 }
+        );
+      }
+    }
 
     if (action === 'delete') {
       const targetId = payload.id || payload.rowNumber;
