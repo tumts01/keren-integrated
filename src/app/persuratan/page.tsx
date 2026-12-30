@@ -51,6 +51,13 @@ export default function PersuratanPage() {
   const [topikKodeInput, setTopikKodeInput] = useState('');
   const [topikNamaInput, setTopikNamaInput] = useState('');
   const [savingTopik, setSavingTopik] = useState(false);
+
+  // Filter states tambahan (Topik Surat & Surat Keluar)
+  const [filterKodeGrup, setFilterKodeGrup] = useState<string>('semua');
+  const [filterTopikPemakaian, setFilterTopikPemakaian] = useState<'semua' | 'dipakai' | 'belum'>('semua');
+  const [sortTopik, setSortTopik] = useState<'default' | 'kode' | 'terbanyak'>('default');
+  const [filterSuratTopik, setFilterSuratTopik] = useState<string>('semua');
+  const [filterStatusArsip, setFilterStatusArsip] = useState<'semua' | 'sudah' | 'belum'>('semua');
   
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -1134,7 +1141,7 @@ export default function PersuratanPage() {
 
   // Filter Data
   const qSearch = searchTerm.toLowerCase();
-  const filteredKeluar = dataKeluar.filter(s => {
+  const filteredKeluarBase = dataKeluar.filter(s => {
     const matchText =
       (s.namaSurat || '').toLowerCase().includes(qSearch) ||
       (s.yangDitugaskan || '').toLowerCase().includes(qSearch) ||
@@ -1142,7 +1149,16 @@ export default function PersuratanPage() {
       (s.topik || '').toLowerCase().includes(qSearch) ||
       (s.pj || '').toLowerCase().includes(qSearch) ||
       (s.tanggal || '').toLowerCase().includes(qSearch);
-    return matchText && matchesDateRange(s.tanggal);
+    const matchTopik =
+      filterSuratTopik === 'semua' ||
+      (s.topik || '').trim().toLowerCase() === filterSuratTopik.toLowerCase();
+    return matchText && matchTopik && matchesDateRange(s.tanggal);
+  });
+
+  const filteredKeluar = filteredKeluarBase.filter(s => {
+    if (filterStatusArsip === 'sudah') return Boolean(s.fileScan);
+    if (filterStatusArsip === 'belum') return !s.fileScan;
+    return true;
   });
 
   const filteredMasuk = dataMasuk.filter(s => {
@@ -1153,7 +1169,7 @@ export default function PersuratanPage() {
     return matchText && matchesDateRange(s.tanggal);
   });
 
-  const filteredTagihan = filteredKeluar.filter(s => !s.fileScan);
+  const filteredTagihan = filteredKeluarBase.filter(s => !s.fileScan);
 
   const tugasMap: Record<string, typeof filteredKeluar> = {};
   filteredKeluar.forEach(s => {
@@ -1179,11 +1195,60 @@ export default function PersuratanPage() {
     if (key) topikUsageMap[key] = (topikUsageMap[key] || 0) + 1;
   });
 
-  const filteredTopik = kodeSuratList.filter(t => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return true;
-    return t.kode.toLowerCase().includes(q) || t.topik.toLowerCase().includes(q);
+  const KODE_GRUP_LABELS: Record<string, string> = {
+    A: 'Kesiswaan',
+    P: 'Kepegawaian',
+    U: 'Keuangan',
+    E: 'Akademik',
+    SR: 'Sarpras',
+    H: 'Humas',
+    M: 'Umum',
+    L: 'Yayasan',
+  };
+
+  const getKodePrefix = (kode: string) => {
+    const clean = String(kode || '').trim().toUpperCase();
+    const m = clean.match(/^([A-Z]+)/);
+    return m ? m[1] : clean.split('.')[0] || 'LAIN';
+  };
+
+  const kodeGrupCounts: Record<string, number> = {};
+  const kodeGrupOrder: string[] = [];
+  kodeSuratList.forEach(t => {
+    const prefix = getKodePrefix(t.kode);
+    if (!(prefix in kodeGrupCounts)) kodeGrupOrder.push(prefix);
+    kodeGrupCounts[prefix] = (kodeGrupCounts[prefix] || 0) + 1;
   });
+
+  const filteredTopik = kodeSuratList
+    .filter(t => {
+      const q = searchTerm.trim().toLowerCase();
+      const matchText = !q || t.kode.toLowerCase().includes(q) || t.topik.toLowerCase().includes(q);
+      const matchGrup = filterKodeGrup === 'semua' || getKodePrefix(t.kode) === filterKodeGrup;
+      const used = topikUsageMap[t.topik.toLowerCase()] || 0;
+      const matchPemakaian =
+        filterTopikPemakaian === 'semua' ||
+        (filterTopikPemakaian === 'dipakai' && used > 0) ||
+        (filterTopikPemakaian === 'belum' && used === 0);
+      return matchText && matchGrup && matchPemakaian;
+    })
+    .sort((a, b) => {
+      if (sortTopik === 'kode') {
+        return a.kode.localeCompare(b.kode, undefined, { numeric: true, sensitivity: 'base' });
+      }
+      if (sortTopik === 'terbanyak') {
+        const ua = topikUsageMap[a.topik.toLowerCase()] || 0;
+        const ub = topikUsageMap[b.topik.toLowerCase()] || 0;
+        if (ub !== ua) return ub - ua;
+      }
+      return a.id - b.id;
+    });
+
+  const isTopikFilterActive =
+    filterKodeGrup !== 'semua' || filterTopikPemakaian !== 'semua' || sortTopik !== 'default';
+  const isSuratExtraFilterActive =
+    (activeTab === 'keluar' && (filterSuratTopik !== 'semua' || filterStatusArsip !== 'semua')) ||
+    ((activeTab === 'tagihan' || activeTab === 'tugas') && filterSuratTopik !== 'semua');
 
   const getActiveDataLength = () => {
     if (activeTab === 'keluar') return filteredKeluar.length;
@@ -1254,10 +1319,20 @@ export default function PersuratanPage() {
   });
   const topGuru = Object.entries(guruCounts).sort((a, b) => b[1] - a[1]);
 
-  // Reset page when switching tabs, searching, or filtering date
+  // Reset page when switching tabs, searching, or filtering
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, activeTab, filterStartDate, filterEndDate]);
+  }, [
+    searchTerm,
+    activeTab,
+    filterStartDate,
+    filterEndDate,
+    filterKodeGrup,
+    filterTopikPemakaian,
+    sortTopik,
+    filterSuratTopik,
+    filterStatusArsip
+  ]);
 
   return (
     <div className={styles.container}>
@@ -2059,7 +2134,59 @@ export default function PersuratanPage() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                {isDateFilterActive && (
+                {(activeTab === 'keluar' || activeTab === 'tagihan' || activeTab === 'tugas') && (
+                  <select
+                    aria-label="Filter Topik Surat"
+                    value={filterSuratTopik}
+                    onChange={(e) => setFilterSuratTopik(e.target.value)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid',
+                      borderColor: filterSuratTopik !== 'semua' ? '#0284c7' : '#cbd5e1',
+                      background: filterSuratTopik !== 'semua' ? '#f0f9ff' : '#f8fafc',
+                      color: filterSuratTopik !== 'semua' ? '#0369a1' : '#334155',
+                      fontSize: '0.8rem',
+                      fontWeight: filterSuratTopik !== 'semua' ? 700 : 500,
+                      maxWidth: '240px',
+                      outline: 'none',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="semua">Semua Topik Surat</option>
+                    {kodeSuratList.map((k) => (
+                      <option key={k.id} value={k.topik}>
+                        [{k.kode}] {k.topik}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {activeTab === 'keluar' && (
+                  <select
+                    aria-label="Filter Status Arsip"
+                    value={filterStatusArsip}
+                    onChange={(e) => setFilterStatusArsip(e.target.value as 'semua' | 'sudah' | 'belum')}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid',
+                      borderColor: filterStatusArsip !== 'semua' ? '#059669' : '#cbd5e1',
+                      background: filterStatusArsip !== 'semua' ? '#ecfdf5' : '#f8fafc',
+                      color: filterStatusArsip !== 'semua' ? '#047857' : '#334155',
+                      fontSize: '0.8rem',
+                      fontWeight: filterStatusArsip !== 'semua' ? 700 : 500,
+                      outline: 'none',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="semua">Semua Status Arsip</option>
+                    <option value="sudah">Sudah Diarsipkan</option>
+                    <option value="belum">Belum Diarsipkan</option>
+                  </select>
+                )}
+
+                {(isDateFilterActive || isSuratExtraFilterActive) && (
                   <>
                     <span
                       style={{
@@ -2075,7 +2202,11 @@ export default function PersuratanPage() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => applyDatePreset('clear')}
+                      onClick={() => {
+                        applyDatePreset('clear');
+                        setFilterSuratTopik('semua');
+                        setFilterStatusArsip('semua');
+                      }}
                       style={{
                         padding: '5px 11px',
                         borderRadius: '8px',
@@ -2090,7 +2221,7 @@ export default function PersuratanPage() {
                         gap: '5px',
                       }}
                     >
-                      <i className="fas fa-times"></i> Reset Tanggal
+                      <i className="fas fa-times"></i> Reset Filter
                     </button>
                   </>
                 )}
@@ -2179,6 +2310,147 @@ export default function PersuratanPage() {
                   <i className="fas fa-plus"></i> Tambah Topik Baru
                 </button>
               )}
+            </div>
+
+            {/* Filter Bar khusus Tab Topik Surat */}
+            <div style={{
+              marginTop: '12px',
+              background: 'white',
+              borderRadius: '12px',
+              padding: '12px 16px',
+              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
+              border: isTopikFilterActive ? '1.5px solid #0284c7' : '1px solid #e2e8f0',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}>
+              {/* Baris 1: Chip Kelompok Kode Klasifikasi */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569', marginRight: '4px' }}>
+                  <i className="fas fa-filter" style={{ color: '#0284c7', marginRight: '5px' }}></i>
+                  Kelompok Kode:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFilterKodeGrup('semua')}
+                  style={{
+                    padding: '4px 11px',
+                    borderRadius: '999px',
+                    border: '1px solid',
+                    borderColor: filterKodeGrup === 'semua' ? '#0284c7' : '#cbd5e1',
+                    background: filterKodeGrup === 'semua' ? '#0284c7' : '#f8fafc',
+                    color: filterKodeGrup === 'semua' ? '#ffffff' : '#334155',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Semua ({kodeSuratList.length})
+                </button>
+                {kodeGrupOrder.map((prefix) => {
+                  const isActive = filterKodeGrup === prefix;
+                  const label = KODE_GRUP_LABELS[prefix] ? `${prefix} - ${KODE_GRUP_LABELS[prefix]}` : `Kode ${prefix}`;
+                  return (
+                    <button
+                      key={prefix}
+                      type="button"
+                      onClick={() => setFilterKodeGrup(prefix)}
+                      style={{
+                        padding: '4px 11px',
+                        borderRadius: '999px',
+                        border: '1px solid',
+                        borderColor: isActive ? '#0284c7' : '#cbd5e1',
+                        background: isActive ? '#0284c7' : '#f8fafc',
+                        color: isActive ? '#ffffff' : '#334155',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {label} ({kodeGrupCounts[prefix]})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Baris 2: Filter Pemakaian, Urutkan & Reset */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', borderTop: '1px dashed #e2e8f0', paddingTop: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    aria-label="Filter Pemakaian Topik"
+                    value={filterTopikPemakaian}
+                    onChange={(e) => setFilterTopikPemakaian(e.target.value as 'semua' | 'dipakai' | 'belum')}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid',
+                      borderColor: filterTopikPemakaian !== 'semua' ? '#059669' : '#cbd5e1',
+                      background: filterTopikPemakaian !== 'semua' ? '#ecfdf5' : '#f8fafc',
+                      color: filterTopikPemakaian !== 'semua' ? '#047857' : '#334155',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      outline: 'none',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="semua">Semua Pemakaian</option>
+                    <option value="dipakai">Sudah Dipakai (&gt; 0 surat)</option>
+                    <option value="belum">Belum Pernah Dipakai (0 surat)</option>
+                  </select>
+
+                  <select
+                    aria-label="Urutkan Topik Surat"
+                    value={sortTopik}
+                    onChange={(e) => setSortTopik(e.target.value as 'default' | 'kode' | 'terbanyak')}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#334155',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      outline: 'none',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <option value="default">Urutan Bawaan</option>
+                    <option value="kode">Urut Kode (A → Z)</option>
+                    <option value="terbanyak">Paling Sering Dipakai</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0369a1', background: '#e0f2fe', padding: '4px 10px', borderRadius: '999px' }}>
+                    Menampilkan {filteredTopik.length} dari {kodeSuratList.length} topik
+                  </span>
+                  {isTopikFilterActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterKodeGrup('semua');
+                        setFilterTopikPemakaian('semua');
+                        setSortTopik('default');
+                      }}
+                      style={{
+                        padding: '5px 11px',
+                        borderRadius: '8px',
+                        border: '1px solid #fecaca',
+                        background: '#fee2e2',
+                        color: '#dc2626',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <i className="fas fa-times"></i> Reset Filter
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         )}
