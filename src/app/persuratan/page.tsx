@@ -2771,13 +2771,25 @@ export default function PersuratanPage() {
                 {generateJenis === 'Surat Undangan GTK' && (
                   <div className={styles.infoGroup}>
                     <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Acara <span style={{ color: 'red' }}>*</span></label>
-                    <input 
-                      type="text" 
+                    <textarea
                       className={styles.searchInput}
-                      placeholder="Contoh: Rapat Rutin Awal Tahun Ajaran Baru 2026/2027"
+                      rows={3}
+                      style={{
+                        resize: 'vertical',
+                        minHeight: '84px',
+                        padding: '10px 14px',
+                        borderRadius: '14px',
+                        lineHeight: '1.5',
+                        fontFamily: 'inherit'
+                      }}
+                      placeholder={"Contoh (tekan Enter untuk menambah acara ke bawah):\n1. Rapat Rutin Awal Tahun Ajaran Baru 2026/2027\n2. Pembagian Tugas Mengajar"}
                       value={generateAcara}
                       onChange={(e) => setGenerateAcara(e.target.value)}
                     />
+                    <span style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
+                      <i className="fas fa-info-circle" style={{ marginRight: '4px', color: '#0284c7' }}></i>
+                      Tekan <strong>Enter</strong> untuk menambahkan beberapa poin acara ke bawah.
+                    </span>
                   </div>
                 )}
 
@@ -3922,7 +3934,11 @@ export default function PersuratanPage() {
                     <tr><td style={{ padding: '2px 0' }}>Tanggal</td><td style={{ padding: '2px 0' }}>:</td><td style={{ padding: '2px 0' }}>{generateTanggalPelaksanaan}</td></tr>
                     <tr><td style={{ padding: '2px 0' }}>Pukul</td><td style={{ padding: '2px 0' }}>:</td><td style={{ padding: '2px 0' }}>{generateWaktu}</td></tr>
                     <tr><td style={{ padding: '2px 0' }}>Tempat</td><td style={{ padding: '2px 0' }}>:</td><td style={{ padding: '2px 0' }}>{generateTempat}</td></tr>
-                    <tr><td style={{ padding: '2px 0' }}>Acara</td><td style={{ padding: '2px 0' }}>:</td><td style={{ padding: '2px 0' }}>{generateAcara}</td></tr>
+                    <tr>
+                      <td style={{ padding: '2px 0', verticalAlign: 'top' }}>Acara</td>
+                      <td style={{ padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                      <td style={{ padding: '2px 0', verticalAlign: 'top', whiteSpace: 'pre-line' }}>{generateAcara}</td>
+                    </tr>
                   </tbody>
                 </table>
 
