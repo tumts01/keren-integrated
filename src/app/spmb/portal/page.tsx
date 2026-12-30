@@ -160,7 +160,6 @@ export default function SpmbPortalDashboard() {
       });
 
       let finalFile = file;
-      let compressInfoHtml = '';
 
       if (needsCompression) {
         try {
@@ -173,14 +172,6 @@ export default function SpmbPortalDashboard() {
             }
           });
           finalFile = result.file;
-          if (result.isCompressed) {
-            compressInfoHtml = `
-              <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; color: #065f46;">
-                <i class="fas fa-compress-arrows-alt" style="margin-right: 5px;"></i>
-                <strong>Auto-Compress Aktif:</strong> ${formatPdfSize(result.originalSize)} &rarr; <strong>${formatPdfSize(result.compressedSize)}</strong> (hemat ${result.ratioPercent}%)
-              </div>
-            `;
-          }
         } catch (compErr) {
           console.warn('Auto-compress PDF gagal, mencoba file asli:', compErr);
         }
@@ -268,7 +259,6 @@ export default function SpmbPortalDashboard() {
         icon: 'success',
         title: 'PDF Rapor Berhasil Diunggah!',
         html: `
-          ${compressInfoHtml}
           <p style="font-size: 13.5px; color: #334155; line-height: 1.5; margin: 0;">
             Berkas <strong>Rapor Kelas 5 (Semester 1 &amp; 2)</strong> ananda <strong>${data.namaLengkap}</strong> telah tersimpan di sistem dan sedang menunggu verifikasi Panitia SPMB.
           </p>
@@ -342,7 +332,6 @@ export default function SpmbPortalDashboard() {
       });
 
       let finalFile = file;
-      let compressInfoHtml = '';
 
       if (isImage) {
         try {
@@ -352,14 +341,6 @@ export default function SpmbPortalDashboard() {
             maxFileSizeBytes: 2.5 * 1024 * 1024,
           });
           finalFile = comp.file;
-          if (comp.isCompressed) {
-            compressInfoHtml = `
-              <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; color: #065f46;">
-                <i class="fas fa-compress-arrows-alt" style="margin-right: 5px;"></i>
-                <strong>Auto-Compress Aktif:</strong> ${formatPdfSize(comp.originalSize)} &rarr; <strong>${formatPdfSize(comp.compressedSize)}</strong> (hemat ${comp.ratioPercent}%)
-              </div>
-            `;
-          }
         } catch (err) {
           console.warn('Compress image KK fallback:', err);
         }
@@ -374,14 +355,6 @@ export default function SpmbPortalDashboard() {
             }
           });
           finalFile = comp.file;
-          if (comp.isCompressed) {
-            compressInfoHtml = `
-              <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; color: #065f46;">
-                <i class="fas fa-compress-arrows-alt" style="margin-right: 5px;"></i>
-                <strong>Auto-Compress Aktif:</strong> ${formatPdfSize(comp.originalSize)} &rarr; <strong>${formatPdfSize(comp.compressedSize)}</strong> (hemat ${comp.ratioPercent}%)
-              </div>
-            `;
-          }
         } catch (err) {
           console.warn('Compress PDF KK fallback:', err);
         }
@@ -459,7 +432,6 @@ export default function SpmbPortalDashboard() {
         icon: 'success',
         title: 'Perbaikan KK Berhasil Diunggah!',
         html: `
-          ${compressInfoHtml}
           <p style="font-size: 13.5px; color: #334155; line-height: 1.5; margin: 0;">
             Dokumen <strong>Kartu Keluarga (KK)</strong> terbaru ananda <strong>${data.namaLengkap}</strong> telah diterima dan status verifikasi kini <strong>Menunggu Verifikasi Panitia</strong>.
           </p>
@@ -1130,9 +1102,6 @@ export default function SpmbPortalDashboard() {
                           <span style={{ background: '#fef2f2', color: '#b91c1c', fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px' }}>
                             FOTO / PDF
                           </span>
-                          <span style={{ background: '#ecfdf5', color: '#047857', fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px' }}>
-                            ⚡ Auto-Compress
-                          </span>
                         </div>
                         <div style={{ fontSize: '12px', color: '#64748b', lineHeight: 1.45 }}>
                           Unggah foto Kartu Keluarga (JPG/PNG) yang terang &amp; tidak terpotong atau file <strong>.PDF</strong>. Status verifikasi otomatis diperbarui menjadi <em>Menunggu Verifikasi</em>.
@@ -1398,12 +1367,9 @@ export default function SpmbPortalDashboard() {
                             <span style={{ background: '#fee2e2', color: '#b91c1c', fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px' }}>
                               WAJIB PDF
                             </span>
-                            <span style={{ background: '#ecfdf5', color: '#047857', fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px' }}>
-                              ⚡ Auto-Compress
-                            </span>
                           </div>
                           <div style={{ fontSize: '12px', color: '#64748b', lineHeight: 1.45 }}>
-                            Gabungkan Rapor Kelas 5 (Sem 1 &amp; 2) dalam 1 file <strong>.PDF</strong>. Jika ukuran file terlalu besar (&gt; 2,5 MB), sistem akan otomatis mengompresinya agar tetap jelas terbaca.
+                            Gabungkan Rapor Kelas 5 (Sem 1 &amp; 2) dalam 1 file <strong>.PDF</strong> sebelum mengunggah.
                           </div>
                         </div>
 
