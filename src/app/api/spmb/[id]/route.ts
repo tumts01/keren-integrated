@@ -88,6 +88,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...existing.metadata,
       ...(body.statusVerifikasi !== undefined ? { status_verifikasi: body.statusVerifikasi } : {}),
       ...(body.catatanVerifikasi !== undefined ? { catatan_verifikasi: body.catatanVerifikasi } : {}),
+      ...(body.linkKk !== undefined ? { 'File KK': body.linkKk } : {}),
+      ...(body.waktuUploadKk !== undefined ? { waktu_upload_kk: body.waktuUploadKk } : {}),
       ...(body.statusVerifikasiRapor !== undefined ? { status_verifikasi_rapor: body.statusVerifikasiRapor } : {}),
       ...(body.catatanVerifikasiRapor !== undefined ? { catatan_verifikasi_rapor: body.catatanVerifikasiRapor } : {}),
       ...(body.linkRapor !== undefined ? { 'File Rapor': body.linkRapor } : {}),

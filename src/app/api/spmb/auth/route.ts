@@ -26,6 +26,7 @@ function mapStudentData(r: any) {
     alamatLengkap: meta['Alamat Lengkap'] || '',
     prestasi: meta['Prestasi (Jika Ada)'] || '',
     linkKk: meta['File KK'] || '',
+    waktuUploadKk: meta['waktu_upload_kk'] || '',
     linkRapor: meta['File Rapor'] || '',
     namaFileRapor: meta['nama_file_rapor'] || '',
     waktuUploadRapor: meta['waktu_upload_rapor'] || '',

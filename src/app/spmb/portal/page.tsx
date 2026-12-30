@@ -16,6 +16,7 @@ export default function SpmbPortalDashboard() {
   const [copiedRekening, setCopiedRekening] = useState(false);
   const [uploadingBukti, setUploadingBukti] = useState(false);
   const [uploadingRapor, setUploadingRapor] = useState(false);
+  const [uploadingKk, setUploadingKk] = useState(false);
   const [showBiodata, setShowBiodata] = useState(false);
   const [pengumumanList, setPengumumanList] = useState<any[]>([]);
 
@@ -232,7 +233,8 @@ export default function SpmbPortalDashboard() {
       }
 
       const nowIso = new Date().toISOString();
-      const nextStatusRapor = data.statusVerifikasiRapor === 'perbaikan' ? 'menunggu' : (data.statusVerifikasiRapor || 'menunggu');
+      const wasPerbaikan = data.statusVerifikasiRapor === 'perbaikan';
+      const nextStatusRapor = wasPerbaikan ? 'menunggu' : (data.statusVerifikasiRapor || 'menunggu');
 
       const patchRes = await fetch(`/api/spmb/${data.id}`, {
         method: 'PATCH',
@@ -241,7 +243,8 @@ export default function SpmbPortalDashboard() {
           linkRapor: uploadJson.link,
           namaFileRapor: renamedFile.name,
           waktuUploadRapor: nowIso,
-          statusVerifikasiRapor: nextStatusRapor
+          statusVerifikasiRapor: nextStatusRapor,
+          ...(wasPerbaikan ? { catatanVerifikasiRapor: '' } : {})
         })
       });
       const patchJson = await patchRes.json();
@@ -255,7 +258,8 @@ export default function SpmbPortalDashboard() {
         linkRapor: uploadJson.link,
         namaFileRapor: renamedFile.name,
         waktuUploadRapor: nowIso,
-        statusVerifikasiRapor: nextStatusRapor
+        statusVerifikasiRapor: nextStatusRapor,
+        ...(wasPerbaikan ? { catatanVerifikasiRapor: '' } : {})
       };
       setData(updated);
       localStorage.setItem('spmb_session', JSON.stringify(updated));
@@ -281,6 +285,197 @@ export default function SpmbPortalDashboard() {
       });
     } finally {
       setUploadingRapor(false);
+    }
+  };
+
+  const handleUploadPerbaikanKk = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    const isVideo = file.type.startsWith('video/') || /\.(mp4|mkv|mov|avi|webm|3gp|flv|wmv)$/i.test(file.name);
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|bmp)$/i.test(file.name);
+
+    if (isVideo) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Berkas Video Ditolak!',
+        text: 'Dokumen Kartu Keluarga (KK) tidak boleh berupa video. Silakan unggah foto dokumen yang jelas (JPG/PNG) atau file PDF.',
+        confirmButtonColor: '#ef4444'
+      });
+      return;
+    }
+
+    if (!isImage && !isPdf) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Format Berkas Tidak Didukung',
+        text: 'Berkas Kartu Keluarga (KK) harus berupa foto dokumen (JPG, PNG, WEBP) atau file PDF (.pdf).',
+        confirmButtonColor: '#ef4444'
+      });
+      return;
+    }
+
+    if (file.size > 35 * 1024 * 1024) {
+      Swal.fire('File Terlalu Besar', 'Maksimal ukuran file awal adalah 35 MB.', 'warning');
+      return;
+    }
+
+    const originalSize = file.size;
+    try {
+      setUploadingKk(true);
+      Swal.fire({
+        title: 'Mengunggah Perbaikan KK...',
+        html: `
+          <div style="font-size: 13px; color: #475569;">
+            <div style="font-weight: 700; color: #0f172a; margin-bottom: 6px; word-break: break-all;">${file.name} (${formatPdfSize(originalSize)})</div>
+            <div id="swal-kk-progress" style="color: #059669; font-weight: 600;">
+              Sedang mengompresi otomatis &amp; menyimpan berkas KK terbaru...
+            </div>
+          </div>
+        `,
+        allowOutsideClick: false,
+        didOpen: () => {
+          Swal.showLoading();
+        }
+      });
+
+      let finalFile = file;
+      let compressInfoHtml = '';
+
+      if (isImage) {
+        try {
+          const comp = await compressDocumentImage(file, {
+            maxDimension: 2200,
+            initialQuality: 0.85,
+            maxFileSizeBytes: 2.5 * 1024 * 1024,
+          });
+          finalFile = comp.file;
+          if (comp.isCompressed) {
+            compressInfoHtml = `
+              <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; color: #065f46;">
+                <i class="fas fa-compress-arrows-alt" style="margin-right: 5px;"></i>
+                <strong>Auto-Compress Aktif:</strong> ${formatPdfSize(comp.originalSize)} &rarr; <strong>${formatPdfSize(comp.compressedSize)}</strong> (hemat ${comp.ratioPercent}%)
+              </div>
+            `;
+          }
+        } catch (err) {
+          console.warn('Compress image KK fallback:', err);
+        }
+      } else if (isPdf && file.size > 2.5 * 1024 * 1024) {
+        try {
+          const comp = await compressPdfDocument(file, {
+            triggerBytes: 2.5 * 1024 * 1024,
+            targetMaxBytes: 3.2 * 1024 * 1024,
+            onProgress: ({ message }) => {
+              const el = document.getElementById('swal-kk-progress');
+              if (el) el.textContent = message;
+            }
+          });
+          finalFile = comp.file;
+          if (comp.isCompressed) {
+            compressInfoHtml = `
+              <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; color: #065f46;">
+                <i class="fas fa-compress-arrows-alt" style="margin-right: 5px;"></i>
+                <strong>Auto-Compress Aktif:</strong> ${formatPdfSize(comp.originalSize)} &rarr; <strong>${formatPdfSize(comp.compressedSize)}</strong> (hemat ${comp.ratioPercent}%)
+              </div>
+            `;
+          }
+        } catch (err) {
+          console.warn('Compress PDF KK fallback:', err);
+        }
+      }
+
+      if (finalFile.size > 4.2 * 1024 * 1024) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'Ukuran Berkas Masih Terlalu Besar',
+          text: `Ukuran berkas setelah kompresi (${formatPdfSize(finalFile.size)}) masih melebihi batas 4 MB. Silakan gunakan foto/scan KK dengan resolusi standar.`,
+          confirmButtonColor: '#d97706'
+        });
+        return;
+      }
+
+      const progressEl = document.getElementById('swal-kk-progress');
+      if (progressEl) {
+        progressEl.textContent = `Mengunggah KK terbaru (${formatPdfSize(finalFile.size)}) ke Google Drive Madrasah...`;
+      }
+
+      const safeNoReg = String(data.nomorPendaftaran || data.id || 'SPMB').replace(/[^a-zA-Z0-9_-]/g, '');
+      const safeNama = String(data.namaLengkap || 'Murid')
+        .trim()
+        .replace(/[^a-zA-Z0-9\s_-]/g, '')
+        .replace(/\s+/g, '_')
+        .slice(0, 40);
+      const ext = isPdf ? 'pdf' : (finalFile.name.split('.').pop()?.toLowerCase() || 'jpg');
+      const renamedFile = new File([finalFile], `KK_Perbaikan_${safeNoReg}_${safeNama}.${ext}`, {
+        type: finalFile.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+        lastModified: Date.now()
+      });
+
+      const formData = new FormData();
+      formData.append('file', renamedFile);
+      formData.append('type', 'kk');
+
+      const uploadRes = await fetch('/api/spmb/upload', {
+        method: 'POST',
+        body: formData
+      });
+      const uploadJson = await uploadRes.json();
+
+      if (!uploadRes.ok || !uploadJson.success || !uploadJson.link) {
+        throw new Error(uploadJson.error || 'Gagal mengunggah perbaikan KK ke server.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const patchRes = await fetch(`/api/spmb/${data.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          linkKk: uploadJson.link,
+          waktuUploadKk: nowIso,
+          statusVerifikasi: 'menunggu',
+          catatanVerifikasi: ''
+        })
+      });
+      const patchJson = await patchRes.json();
+
+      if (!patchRes.ok || !patchJson.success) {
+        throw new Error(patchJson.error || 'Gagal memperbarui berkas KK di database.');
+      }
+
+      const updated = {
+        ...data,
+        linkKk: uploadJson.link,
+        waktuUploadKk: nowIso,
+        statusVerifikasi: 'menunggu',
+        catatanVerifikasi: ''
+      };
+      setData(updated);
+      localStorage.setItem('spmb_session', JSON.stringify(updated));
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Perbaikan KK Berhasil Diunggah!',
+        html: `
+          ${compressInfoHtml}
+          <p style="font-size: 13.5px; color: #334155; line-height: 1.5; margin: 0;">
+            Dokumen <strong>Kartu Keluarga (KK)</strong> terbaru ananda <strong>${data.namaLengkap}</strong> telah diterima dan status verifikasi kini <strong>Menunggu Verifikasi Panitia</strong>.
+          </p>
+        `,
+        confirmButtonText: 'Selesai',
+        confirmButtonColor: '#059669'
+      });
+    } catch (err: any) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal Mengunggah KK',
+        text: err?.message || 'Terjadi kesalahan saat memproses file KK.',
+        confirmButtonColor: '#ef4444'
+      });
+    } finally {
+      setUploadingKk(false);
     }
   };
 
@@ -915,19 +1110,103 @@ export default function SpmbPortalDashboard() {
                   </p>
                   <div style={{ background: '#fee2e2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 14px', marginBottom: '12px', fontSize: '13px', color: '#7f1d1d', fontWeight: 600 }}>
                     <i className="fas fa-comment-dots" style={{ marginRight: '6px' }}></i>
-                    {data.catatanVerifikasi || 'Foto dokumen KK/Akta belum jelas, terpotong, atau data NISN perlu diperbaiki. Silakan kirim ulang dokumen yang jelas ke Panitia SPMB.'}
+                    {data.catatanVerifikasi || 'Foto dokumen KK/Akta belum jelas, terpotong, atau data NISN perlu diperbaiki. Silakan unggah ulang dokumen KK yang jelas di bawah ini.'}
                   </div>
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+
+                  {/* Kotak Upload Ulang Mandiri Berkas KK */}
+                  <div style={{
+                    background: '#ffffff',
+                    border: '2px dashed #fca5a5',
+                    borderRadius: '12px',
+                    padding: '14px 16px',
+                    marginBottom: '12px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+                      <div style={{ flex: 1, minWidth: '200px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 800, color: '#0f172a' }}>
+                            Upload Ulang Berkas KK di Portal
+                          </span>
+                          <span style={{ background: '#fef2f2', color: '#b91c1c', fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px' }}>
+                            FOTO / PDF
+                          </span>
+                          <span style={{ background: '#ecfdf5', color: '#047857', fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px' }}>
+                            ⚡ Auto-Compress
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#64748b', lineHeight: 1.45 }}>
+                          Unggah foto Kartu Keluarga (JPG/PNG) yang terang &amp; tidak terpotong atau file <strong>.PDF</strong>. Status verifikasi otomatis diperbarui menjadi <em>Menunggu Verifikasi</em>.
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        {data.linkKk && (
+                          <a
+                            href={data.linkKk}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              background: '#f8fafc',
+                              border: '1px solid #cbd5e1',
+                              color: '#475569',
+                              padding: '9px 12px',
+                              borderRadius: '10px',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              textDecoration: 'none',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px'
+                            }}
+                          >
+                            <i className="fas fa-eye"></i> Lihat KK Lama
+                          </a>
+                        )}
+                        <label
+                          style={{
+                            background: uploadingKk ? '#94a3b8' : 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)',
+                            color: '#ffffff',
+                            padding: '10px 16px',
+                            borderRadius: '10px',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            cursor: uploadingKk ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            boxShadow: '0 4px 10px rgba(220, 38, 38, 0.25)',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          <i className={`fas ${uploadingKk ? 'fa-spinner fa-spin' : 'fa-cloud-upload-alt'}`}></i>
+                          <span>{uploadingKk ? 'Mengunggah KK...' : 'Pilih & Upload Ulang KK'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf,.pdf"
+                            disabled={uploadingKk}
+                            onChange={handleUploadPerbaikanKk}
+                            style={{ display: 'none' }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ fontSize: '12px', color: '#991b1b', marginBottom: '8px' }}>
+                    Atau jika terkendala, kirim perbaikan via WhatsApp Panitia:
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <a
                       href={getWaUrl('085659735348', 'Pak Alfian', 'Berikut saya kirimkan perbaikan berkas/dokumen Kartu Keluarga ananda.')}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{
-                        background: '#15803d',
-                        color: 'white',
-                        padding: '8px 14px',
+                        background: '#ffffff',
+                        border: '1px solid #86efac',
+                        color: '#15803d',
+                        padding: '7px 13px',
                         borderRadius: '8px',
-                        fontSize: '12.5px',
+                        fontSize: '12px',
                         fontWeight: 700,
                         textDecoration: 'none',
                         display: 'inline-flex',
@@ -935,18 +1214,19 @@ export default function SpmbPortalDashboard() {
                         gap: '6px'
                       }}
                     >
-                      <i className="fab fa-whatsapp"></i> Kirim Perbaikan ke Pak Alfian
+                      <i className="fab fa-whatsapp"></i> WA Pak Alfian
                     </a>
                     <a
                       href={getWaUrl('087859171158', 'Bu Izza', 'Berikut saya kirimkan perbaikan berkas/dokumen Kartu Keluarga ananda.')}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{
-                        background: '#047857',
-                        color: 'white',
-                        padding: '8px 14px',
+                        background: '#ffffff',
+                        border: '1px solid #86efac',
+                        color: '#047857',
+                        padding: '7px 13px',
                         borderRadius: '8px',
-                        fontSize: '12.5px',
+                        fontSize: '12px',
                         fontWeight: 700,
                         textDecoration: 'none',
                         display: 'inline-flex',
@@ -954,7 +1234,7 @@ export default function SpmbPortalDashboard() {
                         gap: '6px'
                       }}
                     >
-                      <i className="fab fa-whatsapp"></i> Kirim Perbaikan ke Bu Izza
+                      <i className="fab fa-whatsapp"></i> WA Bu Izza
                     </a>
                   </div>
                 </div>
