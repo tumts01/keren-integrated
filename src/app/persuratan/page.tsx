@@ -148,6 +148,8 @@ export default function PersuratanPage() {
   const [generateAcara, setGenerateAcara] = useState('');
   
   // New States for Surat Tugas
+  const [generateDasarSurat, setGenerateDasarSurat] = useState('');
+  const [generateTugasTtdScan, setGenerateTugasTtdScan] = useState(false);
   const [generateGuruTugas, setGenerateGuruTugas] = useState<{guru: any, tugas: string}[]>([]);
   const [searchGuruTerm, setSearchGuruTerm] = useState('');
   const [guruOptions, setGuruOptions] = useState<any[]>([]);
@@ -360,6 +362,8 @@ export default function PersuratanPage() {
     setGenerateHari(record.hari || '');
     setGenerateTanggalPelaksanaan(record.tanggalPelaksanaan || '');
     setGenerateAcara(record.acara || '');
+    setGenerateDasarSurat(record.dasarSurat || '');
+    setGenerateTugasTtdScan(Boolean(record.pakaiTtdScan));
     setMutasiKelas(record.mutasiKelas || formatKelasMutasi(record.siswa?.rombel));
     setMutasiNamaOrtu(record.mutasiNamaOrtu || record.siswa?.namaAyah || record.siswa?.namaIbu || '');
     setMutasiPekerjaanOrtu(record.mutasiPekerjaanOrtu || record.siswa?.pekerjaanAyah || record.siswa?.pekerjaanIbu || '');
@@ -403,6 +407,8 @@ export default function PersuratanPage() {
       hari: generateHari,
       tanggalPelaksanaan: generateTanggalPelaksanaan,
       acara: generateAcara,
+      dasarSurat: generateDasarSurat,
+      pakaiTtdScan: generateTugasTtdScan,
       mutasiKelas,
       mutasiNamaOrtu,
       mutasiPekerjaanOrtu,
@@ -2620,6 +2626,8 @@ export default function PersuratanPage() {
                       setGenerateHari('');
                       setGenerateTanggalPelaksanaan('');
                       setGenerateAcara('');
+                      setGenerateDasarSurat('');
+                      setGenerateTugasTtdScan(false);
                       setMutasiKelas('');
                       setMutasiNamaOrtu('');
                       setMutasiPekerjaanOrtu('');
@@ -2673,6 +2681,8 @@ export default function PersuratanPage() {
                         ? "Contoh: 594/YPA/MTs.S.2/XI/2026"
                         : generateJenis === 'Surat Undangan GTK'
                         ? "Contoh: 329/YPA/MTs-01.P.8/VII/2026"
+                        : generateJenis === 'Surat Tugas'
+                        ? "Contoh: 642/YPA/MTs-01.P.2/XII/2026"
                         : "Contoh: 309/YPA/MTs-01.A.8/VII/2026"
                     }
                     value={generateNomor}
@@ -2705,6 +2715,22 @@ export default function PersuratanPage() {
                   </>
                 )}
 
+                {generateJenis === 'Surat Tugas' && (
+                  <div className={styles.infoGroup}>
+                    <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>
+                      Dasar Surat <span style={{ fontWeight: 400, color: '#64748b', fontSize: '0.8rem' }}>(Opsional — kosongkan jika tidak ada)</span>
+                    </label>
+                    <textarea
+                      className={styles.searchInput}
+                      rows={2}
+                      style={{ resize: 'vertical', minHeight: '64px', padding: '10px 14px', borderRadius: '14px', lineHeight: '1.45', fontFamily: 'inherit' }}
+                      placeholder="Contoh: Surat Undangan Kepala Kantor Kemenag Kab. Malang Nomor B-123/Kk.13.35/2/PP.00/XII/2026 tanggal 20 Desember 2026"
+                      value={generateDasarSurat}
+                      onChange={(e) => setGenerateDasarSurat(e.target.value)}
+                    />
+                  </div>
+                )}
+
                 {(generateJenis === 'Surat Permohonan Izin' || generateJenis === 'Surat Tugas') && (
                   <>
                     <div className={styles.infoGroup}>
@@ -2712,7 +2738,7 @@ export default function PersuratanPage() {
                       <input 
                         type="text" 
                         className={styles.searchInput}
-                        placeholder={generateJenis === 'Surat Tugas' ? "Contoh: Bimtek Fasilitas Daerah satuan pendidikan ramah anak" : "Contoh: MATAMUDA Tahun Ajaran 2026/2027"}
+                        placeholder={generateJenis === 'Surat Tugas' ? "Contoh: mengikuti Bimtek Satuan Pendidikan Ramah Anak / menjadi Panitia Expo" : "Contoh: MATAMUDA Tahun Ajaran 2026/2027"}
                         value={generateKonteks}
                         onChange={(e) => setGenerateKonteks(e.target.value)}
                       />
@@ -2734,7 +2760,7 @@ export default function PersuratanPage() {
                       <input 
                         type="text" 
                         className={styles.searchInput}
-                        placeholder={generateJenis === 'Surat Tugas' ? "Contoh: 30 Juni 2026 - 02 Juli 2026" : "Contoh: Selasa - Jumat, 14-17 Juli 2026"}
+                        placeholder={generateJenis === 'Surat Tugas' ? "Contoh: Selasa - Kamis, 30 Juni - 02 Juli 2026" : "Contoh: Selasa - Jumat, 14-17 Juli 2026"}
                         value={generateHariTanggal}
                         onChange={(e) => setGenerateHariTanggal(e.target.value)}
                       />
@@ -2742,13 +2768,19 @@ export default function PersuratanPage() {
                   </>
                 )}
 
-                {(generateJenis === 'Surat Permohonan Izin' || generateJenis === 'Surat Undangan GTK') && (
+                {(generateJenis === 'Surat Permohonan Izin' || generateJenis === 'Surat Undangan GTK' || generateJenis === 'Surat Tugas') && (
                   <div className={styles.infoGroup}>
-                    <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>Pukul <span style={{ color: 'red' }}>*</span></label>
+                    <label style={{ fontWeight: 600, color: '#475569', fontSize: '0.9rem' }}>
+                      {generateJenis === 'Surat Tugas' ? (
+                        <>Waktu / Pukul <span style={{ fontWeight: 400, color: '#64748b', fontSize: '0.8rem' }}>(Opsional)</span></>
+                      ) : (
+                        <>Pukul <span style={{ color: 'red' }}>*</span></>
+                      )}
+                    </label>
                     <input 
                       type="text" 
                       className={styles.searchInput}
-                      placeholder={generateJenis === 'Surat Undangan GTK' ? "Contoh: 13.00 - selesai" : "Contoh: Pukul 12.00 - 15.30 WIB"}
+                      placeholder={generateJenis === 'Surat Undangan GTK' ? "Contoh: 13.00 - selesai" : generateJenis === 'Surat Tugas' ? "Contoh: 08.00 WIB - selesai (kosongkan jika tidak perlu)" : "Contoh: Pukul 12.00 - 15.30 WIB"}
                       value={generateWaktu}
                       onChange={(e) => setGenerateWaktu(e.target.value)}
                     />
@@ -3124,6 +3156,29 @@ export default function PersuratanPage() {
                         )}
                       </>
                     )}
+                  </div>
+                )}
+
+                {generateJenis === 'Surat Tugas' && (
+                  <div style={{
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '10px',
+                    padding: '10px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px'
+                  }}>
+                    <input
+                      id="tugas-ttd-scan"
+                      type="checkbox"
+                      checked={generateTugasTtdScan}
+                      onChange={(e) => setGenerateTugasTtdScan(e.target.checked)}
+                      style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#059669' }}
+                    />
+                    <label htmlFor="tugas-ttd-scan" style={{ fontSize: '0.86rem', fontWeight: 600, color: '#334155', cursor: 'pointer', margin: 0 }}>
+                      Sertakan Tanda Tangan Scan Kepala Madrasah <span style={{ fontWeight: 400, color: '#64748b' }}>(jika tidak dicentang, kosong untuk TTD basah)</span>
+                    </label>
                   </div>
                 )}
 
@@ -3954,45 +4009,132 @@ export default function PersuratanPage() {
                   <p style={{ margin: 0, fontWeight: 'bold', textDecoration: 'underline' }}>Dwi Retno Palupi, M.Pd.</p>
                 </div>
               </div>
-            ) : (
+            ) : (() => {
+              const formatNamaResmi = (raw: string) => {
+                const s = String(raw || '').trim();
+                if (!s) return '-';
+                // Jika sudah campuran huruf besar-kecil (misal "Abu Na'im Rohman, S.S., M.Pd."), pertahankan aslinya
+                const hasUpper = /[A-Z]/.test(s);
+                const hasLower = /[a-z]/.test(s);
+                if (hasUpper && hasLower) return s;
+
+                const gelarMap: Record<string, string> = {
+                  's.pd': 'S.Pd', 's.pd.i': 'S.Pd.I', 'm.pd': 'M.Pd', 'm.pd.i': 'M.Pd.I',
+                  's.ag': 'S.Ag', 'm.ag': 'M.Ag', 's.s': 'S.S', 's.si': 'S.Si', 'm.si': 'M.Si',
+                  's.e': 'S.E', 's.h': 'S.H', 's.kom': 'S.Kom', 's.psi': 'S.Psi', 's.sos': 'S.Sos',
+                  's.hum': 'S.Hum', 's.hi': 'S.HI', 's.th.i': 'S.Th.I', 'm.m': 'M.M', 'dr': 'Dr',
+                  'drs': 'Drs', 'dra': 'Dra', 'h': 'H', 'hj': 'Hj'
+                };
+                return s
+                  .split(/(\s+|,\s*)/)
+                  .map((token) => {
+                    if (!token || /^[\s,]+$/.test(token)) return token;
+                    const bare = token.replace(/\.$/, '').toLowerCase();
+                    const hasDot = token.endsWith('.');
+                    if (gelarMap[bare]) return gelarMap[bare] + (hasDot ? '.' : '');
+                    // Jangan kapitalkan huruf setelah apostrof (misal Na'im bukan Na'Im)
+                    return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
+                  })
+                  .join('');
+              };
+
+              const isTerlampir = generateGuruTugas.some(g => g.guru.id === 'terlampir');
+              const isSingleGuru = !isTerlampir && generateGuruTugas.length === 1;
+              const konteksTrim = (generateKonteks || '').trim();
+              const hasLeadingVerb = /^(melaksanakan|mengikuti|menjadi|menghadiri|mendampingi|mewakili|bertugas|sebagai|memenuhi)\b/i.test(konteksTrim);
+              const kalimatTugas = hasLeadingVerb
+                ? `Untuk ${konteksTrim}, yang akan dilaksanakan pada:`
+                : `Untuk melaksanakan tugas ${konteksTrim}, yang akan dilaksanakan pada:`;
+
+              return (
               <>
-                <div style={{ textAlign: 'center', marginBottom: '25px', marginTop: '10px', fontFamily: 'Arial, sans-serif' }}>
-                  <h3 style={{ textDecoration: 'underline', margin: '0 0 5px 0', fontSize: '14pt' }}>SURAT TUGAS</h3>
-                  <p style={{ margin: 0, fontSize: '12pt' }}>Nomor: {generateNomor}</p>
+                <div style={{ textAlign: 'center', marginBottom: '20px', marginTop: '8px', fontFamily: 'Arial, sans-serif' }}>
+                  <h3 style={{ textDecoration: 'underline', margin: '0 0 4px 0', fontSize: '14pt', letterSpacing: '1px' }}>SURAT TUGAS</h3>
+                  <p style={{ margin: 0, fontSize: '11.5pt' }}>Nomor: {generateNomor}</p>
                 </div>
-                <div style={{ fontSize: '12pt', fontFamily: 'Arial, sans-serif' }}>
-                  <p style={{ margin: '0 0 10px 0' }}>Yang bertanda tangan di bawah ini:</p>
-                  <table style={{ border: 'none', borderCollapse: 'collapse', width: '100%', marginBottom: '15px', fontSize: '12pt', fontFamily: 'Arial, sans-serif' }}>
+                <div style={{ fontSize: '11.5pt', fontFamily: 'Arial, sans-serif', lineHeight: '1.45' }}>
+                  {generateDasarSurat.trim() && (
+                    <table style={{ border: 'none', borderCollapse: 'collapse', width: '100%', marginBottom: '12px', fontSize: '11.5pt', fontFamily: 'Arial, sans-serif' }}>
+                      <tbody>
+                        <tr>
+                          <td style={{ width: '95px', padding: '2px 0', verticalAlign: 'top', fontWeight: 'bold' }}>Dasar</td>
+                          <td style={{ width: '18px', padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                          <td style={{ padding: '2px 0', verticalAlign: 'top', textAlign: 'justify', whiteSpace: 'pre-line' }}>{generateDasarSurat.trim()}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  )}
+
+                  <p style={{ margin: '0 0 8px 0' }}>Yang bertanda tangan di bawah ini:</p>
+                  <table style={{ border: 'none', borderCollapse: 'collapse', width: '100%', marginBottom: '14px', marginLeft: '24px', fontSize: '11.5pt', fontFamily: 'Arial, sans-serif' }}>
                     <tbody>
-                      <tr><td style={{ width: '100px', padding: '4px 0' }}>Nama</td><td style={{ width: '20px', padding: '4px 0' }}>:</td><td style={{ padding: '4px 0' }}>Dwi Retno Palupi, M.Pd.</td></tr>
-                      <tr><td style={{ padding: '4px 0' }}>Jabatan</td><td style={{ padding: '4px 0' }}>:</td><td style={{ padding: '4px 0' }}>Kepala Madrasah Tsanawiyah Almaarif 01 Singosari</td></tr>
+                      <tr>
+                        <td style={{ width: '95px', padding: '2px 0' }}>Nama</td>
+                        <td style={{ width: '18px', padding: '2px 0' }}>:</td>
+                        <td style={{ padding: '2px 0', fontWeight: 'bold' }}>Dwi Retno Palupi, M.Pd.</td>
+                      </tr>
+                      <tr>
+                        <td style={{ padding: '2px 0' }}>NIP</td>
+                        <td style={{ padding: '2px 0' }}>:</td>
+                        <td style={{ padding: '2px 0' }}>19770424 2005012003</td>
+                      </tr>
+                      <tr>
+                        <td style={{ padding: '2px 0', verticalAlign: 'top' }}>Jabatan</td>
+                        <td style={{ padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                        <td style={{ padding: '2px 0' }}>Kepala Madrasah Tsanawiyah Almaarif 01 Singosari</td>
+                      </tr>
                     </tbody>
                   </table>
-                  <p style={{ margin: '0 0 10px 0' }}>Memberi tugas kepada:</p>
+
+                  <p style={{ margin: '0 0 8px 0' }}>Memberi tugas kepada:</p>
                   
-                  {generateGuruTugas.some(g => g.guru.id === 'terlampir') ? (
-                    <div style={{ padding: '0 20px', fontWeight: 'bold', fontStyle: 'italic', margin: '20px 0' }}>
+                  {isTerlampir ? (
+                    <div style={{ padding: '0 24px', fontWeight: 'bold', fontStyle: 'italic', margin: '12px 0 16px 0' }}>
                       Nama-nama terlampir
                     </div>
-                  ) : (
-                    <div style={{ padding: '0 20px', marginTop: '8px', marginBottom: '16px' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '10px', fontSize: '12pt', fontFamily: 'Arial, sans-serif' }}>
-                        <thead>
+                  ) : isSingleGuru ? (
+                    <table style={{ border: 'none', borderCollapse: 'collapse', width: '100%', marginBottom: '14px', marginLeft: '24px', fontSize: '11.5pt', fontFamily: 'Arial, sans-serif' }}>
+                      <tbody>
+                        <tr>
+                          <td style={{ width: '95px', padding: '2px 0', verticalAlign: 'top' }}>Nama</td>
+                          <td style={{ width: '18px', padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                          <td style={{ padding: '2px 0', fontWeight: 'bold' }}>{formatNamaResmi(generateGuruTugas[0].guru?.nama)}</td>
+                        </tr>
+                        {generateGuruTugas[0].guru?.jabatan && (
                           <tr>
-                            <th style={{ border: '1px solid black', padding: '8px', width: '50px' }}>NO</th>
-                            <th style={{ border: '1px solid black', padding: '8px', width: '45%' }}>NAMA</th>
-                            <th style={{ border: '1px solid black', padding: '8px' }}>KETERANGAN</th>
+                            <td style={{ padding: '2px 0', verticalAlign: 'top' }}>Jabatan</td>
+                            <td style={{ padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                            <td style={{ padding: '2px 0' }}>{generateGuruTugas[0].guru.jabatan}</td>
+                          </tr>
+                        )}
+                        {generateGuruTugas[0].tugas?.trim() && (
+                          <tr>
+                            <td style={{ padding: '2px 0', verticalAlign: 'top' }}>Keterangan</td>
+                            <td style={{ padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                            <td style={{ padding: '2px 0' }}>{generateGuruTugas[0].tugas.trim()}</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div style={{ padding: '0 12px', marginTop: '6px', marginBottom: '14px' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11pt', fontFamily: 'Arial, sans-serif' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f1f5f9' }}>
+                            <th style={{ border: '1px solid black', padding: '6px 8px', width: '42px', textAlign: 'center' }}>NO</th>
+                            <th style={{ border: '1px solid black', padding: '6px 8px', width: '50%', textAlign: 'left' }}>NAMA</th>
+                            <th style={{ border: '1px solid black', padding: '6px 8px', textAlign: 'center' }}>KETERANGAN</th>
                           </tr>
                         </thead>
                         <tbody>
                           {generateGuruTugas.map((item, i) => (
                             <tr key={i}>
-                              <td style={{ border: '1px solid black', padding: '8px', textAlign: 'center' }}>{i + 1}</td>
-                              <td style={{ border: '1px solid black', padding: '8px' }}>
-                                {(item.guru.nama || '').replace(/\b\w+/g, (txt: string) => txt.charAt(0).toUpperCase() + txt.substring(1).toLowerCase())}
+                              <td style={{ border: '1px solid black', padding: '6px 8px', textAlign: 'center' }}>{i + 1}</td>
+                              <td style={{ border: '1px solid black', padding: '6px 8px' }}>
+                                {formatNamaResmi(item.guru?.nama)}
                               </td>
-                              <td style={{ border: '1px solid black', padding: '8px', textAlign: 'center' }}>
-                                {(item.tugas || '').replace(/\b\w+/g, (txt: string) => txt.charAt(0).toUpperCase() + txt.substring(1).toLowerCase())}
+                              <td style={{ border: '1px solid black', padding: '6px 8px', textAlign: 'center' }}>
+                                {(item.tugas || '').trim() || item.guru?.jabatan || '-'}
                               </td>
                             </tr>
                           ))}
@@ -4001,32 +4143,56 @@ export default function PersuratanPage() {
                     </div>
                   )}
 
-                  <p style={{ margin: '0 0 15px 0', lineHeight: '1.4', textAlign: 'justify' }}>
-                    Untuk {generateKonteks}, {/^(pada\s+tanggal|tanggal)\b/i.test((generateHariTanggal || '').trim()) ? generateHariTanggal : `pada tanggal ${generateHariTanggal}`} yang bertempat di {generateTempat}.
+                  <p style={{ margin: '0 0 8px 0', textAlign: 'justify' }}>
+                    {kalimatTugas}
                   </p>
-                  <p style={{ margin: '0 0 25px 0', lineHeight: '1.4', textAlign: 'justify' }}>
-                    Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab. Atas perhatian dan kerja samanya diucapkan terima kasih.
+
+                  <table style={{ border: 'none', borderCollapse: 'collapse', width: '100%', marginBottom: '14px', marginLeft: '24px', fontSize: '11.5pt', fontFamily: 'Arial, sans-serif' }}>
+                    <tbody>
+                      <tr>
+                        <td style={{ width: '120px', padding: '2px 0', verticalAlign: 'top' }}>Hari / Tanggal</td>
+                        <td style={{ width: '18px', padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                        <td style={{ padding: '2px 0', verticalAlign: 'top' }}>{generateHariTanggal}</td>
+                      </tr>
+                      {generateWaktu.trim() && (
+                        <tr>
+                          <td style={{ padding: '2px 0', verticalAlign: 'top' }}>Waktu</td>
+                          <td style={{ padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                          <td style={{ padding: '2px 0', verticalAlign: 'top' }}>{generateWaktu.trim()}</td>
+                        </tr>
+                      )}
+                      <tr>
+                        <td style={{ padding: '2px 0', verticalAlign: 'top' }}>Tempat</td>
+                        <td style={{ padding: '2px 0', verticalAlign: 'top' }}>:</td>
+                        <td style={{ padding: '2px 0', verticalAlign: 'top' }}>{generateTempat}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <p style={{ margin: '0 0 22px 0', textAlign: 'justify' }}>
+                    Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab dan melaporkan hasilnya setelah selesai melaksanakan tugas. Atas perhatian dan kerja samanya disampaikan terima kasih.
                   </p>
                 </div>
               </>
-            )}
+              );
+            })()}
 
             {generateJenis !== 'Surat Undangan GTK' && generateJenis !== 'Surat Keterangan Pindah / Mutasi' && generateJenis !== 'Surat Kesediaan Menerima Mutasi Siswa' && (
               <div style={{
-                marginTop: generateJenis === 'Surat Permohonan Izin' ? '10px' : '20px',
+                marginTop: generateJenis === 'Surat Permohonan Izin' ? '10px' : '16px',
                 marginLeft: 'auto',
                 width: '300px',
                 textAlign: 'left',
-                fontSize: '12pt',
+                fontSize: '11.5pt',
                 fontFamily: 'Arial, sans-serif',
                 position: 'relative',
                 breakInside: 'avoid',
                 pageBreakInside: 'avoid'
               }}>
-                <p style={{ margin: '0 0 5px 0' }}>Singosari, {generateTanggal}</p>
-                <p style={{ margin: generateJenis === 'Surat Permohonan Izin' ? '0 0 65px 0' : '0 0 90px 0' }}>Kepala Madrasah,</p>
+                <p style={{ margin: '0 0 4px 0' }}>Singosari, {generateTanggal}</p>
+                <p style={{ margin: generateJenis === 'Surat Permohonan Izin' ? '0 0 65px 0' : '0 0 82px 0' }}>Kepala Madrasah,</p>
                 
-                {generateJenis === 'Surat Keterangan Aktif Siswa' && (
+                {(generateJenis === 'Surat Keterangan Aktif Siswa' || (generateJenis === 'Surat Tugas' && generateTugasTtdScan)) && (
                   <img 
                     src="/api/assets/ttd-kamad" 
                     style={{ 
