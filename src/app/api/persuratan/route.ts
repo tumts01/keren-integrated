@@ -66,7 +66,15 @@ export async function GET() {
       };
     }).filter((item: any) => item.namaSurat || item.pengirim || item.fileScan);
 
-    const listTopik = (kodeRes.data || []).map((row: any) => row.topik?.trim()).filter(Boolean);
+    const kodeSuratList = (kodeRes.data || [])
+      .map((row: any) => ({
+        id: row.id,
+        kode: String(row.kode || '').trim(),
+        topik: String(row.topik || '').trim(),
+      }))
+      .filter((item: any) => item.topik);
+
+    const listTopik = kodeSuratList.map((item: any) => item.topik);
 
     const riwayatCetak = (riwayatRes.data || []).map((row: any) => {
       const parsed = row.data_json;
@@ -80,6 +88,7 @@ export async function GET() {
       suratKeluar: dataKeluar,
       suratMasuk: dataMasuk,
       topikList: listTopik,
+      kodeSuratList,
       instansiList,
       riwayatCetak,
     }, {
@@ -249,6 +258,74 @@ export async function POST(request: Request) {
     if (action === 'save_riwayat') {
       const { error } = await supabase.from('data_riwayat_cetak_surat').insert([{ data_json: data.payload }]);
       if (error) throw error;
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === 'add_topik') {
+      const kode = String(data.kode || '').trim();
+      const topik = String(data.topik || '').trim();
+      if (!kode || !topik) {
+        return NextResponse.json({ success: false, error: 'Kode surat dan nama topik wajib diisi.' }, { status: 400 });
+      }
+
+      const { data: existingList, error: checkErr } = await supabase.from('data_kode_surat').select('id, topik');
+      if (checkErr) throw checkErr;
+
+      const isDup = (existingList || []).some(
+        (row: any) => String(row.topik || '').trim().toLowerCase() === topik.toLowerCase()
+      );
+      if (isDup) {
+        return NextResponse.json({ success: false, error: `Topik "${topik}" sudah terdaftar.` }, { status: 400 });
+      }
+
+      const { data: inserted, error: insertErr } = await supabase
+        .from('data_kode_surat')
+        .insert([{ kode, topik }])
+        .select('id, kode, topik')
+        .single();
+      if (insertErr) throw insertErr;
+
+      return NextResponse.json({ success: true, item: inserted });
+    }
+
+    if (action === 'edit_topik') {
+      const targetId = payload.id;
+      const kode = String(data.kode || '').trim();
+      const topik = String(data.topik || '').trim();
+      if (!targetId || !kode || !topik) {
+        return NextResponse.json({ success: false, error: 'ID, kode surat, dan nama topik wajib diisi.' }, { status: 400 });
+      }
+
+      const { data: existingList, error: checkErr } = await supabase.from('data_kode_surat').select('id, topik');
+      if (checkErr) throw checkErr;
+
+      const isDup = (existingList || []).some(
+        (row: any) => Number(row.id) !== Number(targetId) && String(row.topik || '').trim().toLowerCase() === topik.toLowerCase()
+      );
+      if (isDup) {
+        return NextResponse.json({ success: false, error: `Topik "${topik}" sudah digunakan oleh entri lain.` }, { status: 400 });
+      }
+
+      const { data: updated, error: updateErr } = await supabase
+        .from('data_kode_surat')
+        .update({ kode, topik })
+        .eq('id', targetId)
+        .select('id, kode, topik')
+        .single();
+      if (updateErr) throw updateErr;
+
+      return NextResponse.json({ success: true, item: updated });
+    }
+
+    if (action === 'delete_topik') {
+      const targetId = payload.id;
+      if (!targetId) {
+        return NextResponse.json({ success: false, error: 'ID topik tidak valid.' }, { status: 400 });
+      }
+
+      const { error: delErr } = await supabase.from('data_kode_surat').delete().eq('id', targetId);
+      if (delErr) throw delErr;
+
       return NextResponse.json({ success: true });
     }
 

@@ -29,14 +29,28 @@ interface SuratMasuk {
   fileScan: string;
 }
 
+interface KodeSurat {
+  id: number;
+  kode: string;
+  topik: string;
+}
+
 export default function PersuratanPage() {
-  const [activeTab, setActiveTab] = useState<'keluar' | 'masuk' | 'tagihan' | 'tugas' | 'generate'>('keluar');
+  const [activeTab, setActiveTab] = useState<'keluar' | 'masuk' | 'tagihan' | 'tugas' | 'generate' | 'topik'>('keluar');
   const [dataKeluar, setDataKeluar] = useState<SuratKeluar[]>([]);
   const [dataMasuk, setDataMasuk] = useState<SuratMasuk[]>([]);
   const [topikList, setTopikList] = useState<string[]>([]);
+  const [kodeSuratList, setKodeSuratList] = useState<KodeSurat[]>([]);
   const [instansiList, setInstansiList] = useState<string[]>([]);
   const [guruList, setGuruList] = useState<{ id: string, nama: string }[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
+
+  // Kelola Topik Surat states
+  const [showTopikModal, setShowTopikModal] = useState(false);
+  const [editingTopik, setEditingTopik] = useState<KodeSurat | null>(null);
+  const [topikKodeInput, setTopikKodeInput] = useState('');
+  const [topikNamaInput, setTopikNamaInput] = useState('');
+  const [savingTopik, setSavingTopik] = useState(false);
   
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -271,7 +285,10 @@ export default function PersuratanPage() {
         });
         setDataKeluar(sortedKeluar);
         setDataMasuk(sortedMasuk);
-        setTopikList(result.topikList);
+        setTopikList(result.topikList || []);
+        if (Array.isArray(result.kodeSuratList)) {
+          setKodeSuratList(result.kodeSuratList);
+        }
         if (result.instansiList) setInstansiList(result.instansiList);
         // Load riwayat dari API (cross-device)
         if (result.riwayatCetak) setRiwayatCetak(result.riwayatCetak);
@@ -292,7 +309,7 @@ export default function PersuratanPage() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'keluar' || tabParam === 'masuk' || tabParam === 'tagihan' || tabParam === 'tugas' || tabParam === 'generate') {
+      if (tabParam === 'keluar' || tabParam === 'masuk' || tabParam === 'tagihan' || tabParam === 'tugas' || tabParam === 'generate' || tabParam === 'topik') {
         setActiveTab(tabParam);
       }
     }
@@ -905,12 +922,128 @@ export default function PersuratanPage() {
         'Total Penugasan': t.total,
         'Daftar Surat': t.surat.map(s => `${s.noSurat} - ${s.namaSurat}`).join(' || ')
       }));
+    } else if (activeTab === 'topik') {
+      const yr = new Date().getFullYear();
+      dataToExport = filteredTopik.map((t, idx) => ({
+        'No': idx + 1,
+        'Kode Surat': t.kode,
+        'Nama Topik Surat': t.topik,
+        'Contoh Format Nomor': `001/YPA/MTs-01.${t.kode}/XII/${yr}`,
+        'Dipakai (Surat)': topikUsageMap[t.topik.toLowerCase()] || 0
+      }));
     }
 
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, `Data ${activeTab}`);
     XLSX.writeFile(workbook, `Data_Persuratan_${activeTab}_${new Date().getTime()}.xlsx`);
+  };
+
+  // === KELOLA TOPIK SURAT HANDLERS ===
+  const handleOpenAddTopik = () => {
+    setEditingTopik(null);
+    setTopikKodeInput('');
+    setTopikNamaInput('');
+    setShowTopikModal(true);
+  };
+
+  const handleOpenEditTopik = (item: KodeSurat) => {
+    setEditingTopik(item);
+    setTopikKodeInput(item.kode);
+    setTopikNamaInput(item.topik);
+    setShowTopikModal(true);
+  };
+
+  const handleSaveTopik = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const kode = topikKodeInput.trim();
+    const topik = topikNamaInput.trim();
+    if (!kode || !topik) {
+      showToast('Kode surat dan nama topik wajib diisi.', 'error');
+      return;
+    }
+
+    setSavingTopik(true);
+    try {
+      const res = await fetch('/api/persuratan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          editingTopik
+            ? { action: 'edit_topik', id: editingTopik.id, kode, topik }
+            : { action: 'add_topik', kode, topik }
+        )
+      });
+      const result = await res.json();
+      if (!result.success) {
+        showToast(result.error || 'Gagal menyimpan topik surat.', 'error');
+        return;
+      }
+
+      if (editingTopik) {
+        const updatedList = kodeSuratList.map((k) =>
+          k.id === editingTopik.id ? { id: k.id, kode, topik } : k
+        );
+        setKodeSuratList(updatedList);
+        setTopikList(updatedList.map((k) => k.topik));
+        showToast('Topik surat berhasil diperbarui.', 'success');
+      } else {
+        const newItem: KodeSurat = result.item || { id: Date.now(), kode, topik };
+        const updatedList = [...kodeSuratList, newItem];
+        setKodeSuratList(updatedList);
+        setTopikList(updatedList.map((k) => k.topik));
+        showToast('Topik surat baru berhasil ditambahkan.', 'success');
+      }
+
+      setShowTopikModal(false);
+      setEditingTopik(null);
+      setTopikKodeInput('');
+      setTopikNamaInput('');
+    } catch {
+      showToast('Terjadi kesalahan sistem saat menyimpan topik surat.', 'error');
+    } finally {
+      setSavingTopik(false);
+    }
+  };
+
+  const handleDeleteTopik = async (item: KodeSurat) => {
+    const usedCount = topikUsageMap[item.topik.toLowerCase()] || 0;
+    const confirmRes = await Swal.fire({
+      icon: 'warning',
+      title: 'Hapus Topik Surat?',
+      html: `
+        <div style="text-align:left; font-size:0.9rem; color:#334155;">
+          Topik <strong>${item.topik}</strong> (Kode: <strong>${item.kode}</strong>) akan dihapus dari daftar pilihan topik.
+          ${usedCount > 0 ? `<div style="margin-top:10px; padding:8px 12px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; color:#92400e; font-size:0.84rem;"><i class="fas fa-info-circle"></i> Saat ini terdapat <strong>${usedCount} surat keluar</strong> yang pernah memakai topik ini. Riwayat surat lama tetap aman dan tidak ikut terhapus.</div>` : ''}
+        </div>
+      `,
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Ya, Hapus',
+      cancelButtonText: 'Batal'
+    });
+    if (!confirmRes.isConfirmed) return;
+
+    try {
+      const res = await fetch('/api/persuratan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete_topik', id: item.id })
+      });
+      const result = await res.json();
+      if (!result.success) {
+        showToast(result.error || 'Gagal menghapus topik surat.', 'error');
+        return;
+      }
+
+      const updatedList = kodeSuratList.filter((k) => k.id !== item.id);
+      setKodeSuratList(updatedList);
+      setTopikList(updatedList.map((k) => k.topik));
+      showToast('Topik surat berhasil dihapus.', 'success');
+    } catch {
+      showToast('Terjadi kesalahan sistem saat menghapus topik surat.', 'error');
+    }
   };
 
   // Normalisasi berbagai format tanggal surat (YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, "30 November 2026") -> YYYY-MM-DD
@@ -1039,11 +1172,25 @@ export default function PersuratanPage() {
     surat: tugasMap[nama]
   })).sort((a, b) => b.total - a.total);
 
+  // Hitung pemakaian setiap topik di surat keluar
+  const topikUsageMap: Record<string, number> = {};
+  dataKeluar.forEach(s => {
+    const key = (s.topik || '').trim().toLowerCase();
+    if (key) topikUsageMap[key] = (topikUsageMap[key] || 0) + 1;
+  });
+
+  const filteredTopik = kodeSuratList.filter(t => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return t.kode.toLowerCase().includes(q) || t.topik.toLowerCase().includes(q);
+  });
+
   const getActiveDataLength = () => {
     if (activeTab === 'keluar') return filteredKeluar.length;
     if (activeTab === 'masuk') return filteredMasuk.length;
     if (activeTab === 'tagihan') return filteredTagihan.length;
     if (activeTab === 'tugas') return filteredTugas.length;
+    if (activeTab === 'topik') return filteredTopik.length;
     return 0;
   };
 
@@ -1055,6 +1202,7 @@ export default function PersuratanPage() {
   const currentMasuk = filteredMasuk.slice(startIndex, startIndex + itemsPerPage);
   const currentTagihan = filteredTagihan.slice(startIndex, startIndex + itemsPerPage);
   const currentTugas = filteredTugas.slice(startIndex, startIndex + itemsPerPage);
+  const currentTopik = filteredTopik.slice(startIndex, startIndex + itemsPerPage);
 
   // Statistics
   const totalKeluar = dataKeluar.length;
@@ -1647,6 +1795,76 @@ export default function PersuratanPage() {
         </div>
       )}
 
+      {/* Modal Tambah / Edit Topik Surat */}
+      {isAdmin && showTopikModal && (
+        <div className={styles.modalOverlay} onClick={() => !savingTopik && setShowTopikModal(false)}>
+          <div className={styles.modalCard} style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h2>
+                <i className={`fas ${editingTopik ? 'fa-edit' : 'fa-tags'}`} style={{ marginRight: '8px' }}></i>
+                {editingTopik ? 'Edit Topik & Kode Surat' : 'Tambah Topik Surat Baru'}
+              </h2>
+              <button className={styles.closeBtn} onClick={() => !savingTopik && setShowTopikModal(false)}>
+                <i className="fas fa-times"></i>
+              </button>
+            </div>
+            <div className={styles.modalBody} style={{ padding: '22px' }}>
+              <form onSubmit={handleSaveTopik} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div>
+                  <label className={styles.infoLabel}>Kode Klasifikasi Surat <span style={{ color: '#ef4444' }}>*</span></label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    value={topikKodeInput}
+                    onChange={(e) => setTopikKodeInput(e.target.value)}
+                    placeholder="Contoh: A.11, P.2, B.3"
+                    required
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <label className={styles.infoLabel}>Nama Topik Surat <span style={{ color: '#ef4444' }}>*</span></label>
+                  <input
+                    type="text"
+                    className={styles.formInput}
+                    value={topikNamaInput}
+                    onChange={(e) => setTopikNamaInput(e.target.value)}
+                    placeholder="Contoh: Surat Keterangan Kelakuan Baik"
+                    required
+                  />
+                </div>
+                <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '10px', padding: '12px 14px' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0369a1', marginBottom: '4px' }}>
+                    <i className="fas fa-eye" style={{ marginRight: '5px' }}></i> Pratinjau Format Nomor Surat Otomatis:
+                  </div>
+                  <div style={{ fontFamily: 'monospace', fontSize: '0.92rem', fontWeight: 700, color: '#0c4a6e' }}>
+                    001/YPA/MTs-01.{topikKodeInput.trim() || 'KODE'}/XII/{new Date().getFullYear()}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ background: '#f1f5f9', color: '#475569' }}
+                    onClick={() => setShowTopikModal(false)}
+                    disabled={savingTopik}
+                  >
+                    Batal
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={savingTopik}>
+                    {savingTopik ? (
+                      <><i className="fas fa-spinner fa-spin"></i> Menyimpan...</>
+                    ) : (
+                      <><i className="fas fa-save"></i> {editingTopik ? 'Simpan Perubahan' : 'Tambah Topik'}</>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className={styles.stickyTop}>
         <div className={styles.header}>
           <div className={styles.title}>
@@ -1678,6 +1896,11 @@ export default function PersuratanPage() {
             {activeTab === 'masuk' && (
               <button className="btn btn-primary" onClick={() => setShowAddMasukModal(true)}>
                 <i className="fas fa-plus"></i> Tambah Surat Masuk
+              </button>
+            )}
+            {activeTab === 'topik' && isAdmin && (
+              <button className="btn btn-primary" onClick={handleOpenAddTopik}>
+                <i className="fas fa-plus"></i> Tambah Topik Surat
               </button>
             )}
           </div>
@@ -1715,11 +1938,17 @@ export default function PersuratanPage() {
           >
             <i className="fas fa-print" style={{ marginRight: '8px' }}></i> Generate Surat
           </button>
+          <button 
+            style={{ padding: '16px 24px', border: 'none', background: 'transparent', fontWeight: 600, fontSize: '0.95rem', color: activeTab === 'topik' ? '#0284c7' : '#64748b', borderBottom: activeTab === 'topik' ? '3px solid #0284c7' : '3px solid transparent', cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap' }}
+            onClick={() => setActiveTab('topik')}
+          >
+            <i className="fas fa-tags" style={{ marginRight: '8px' }}></i> Topik Surat
+          </button>
         </div>
         </div>
 
         {/* Filter Tanggal Bar (Surat Keluar, Surat Masuk, Tagihan Arsip, Delegasi Tugas) */}
-        {!loading && !error && activeTab !== 'generate' && (
+        {!loading && !error && activeTab !== 'generate' && activeTab !== 'topik' && (
           <div style={{ padding: '0 24px' }}>
             <div
               style={{
@@ -1915,6 +2144,44 @@ export default function PersuratanPage() {
           </div>
         )}
       
+
+        {/* Info & Summary Bar for Topik Surat */}
+        {!loading && !error && activeTab === 'topik' && (
+          <div style={{ padding: '4px 24px 0 24px' }}>
+            <div style={{
+              background: 'white',
+              borderRadius: '12px',
+              padding: '14px 20px',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
+              border: '1px solid #e2e8f0',
+              borderLeft: '4px solid #0284c7'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                <div className={styles.statIcon} style={{ color: '#0284c7', background: '#e0f2fe' }}>
+                  <i className="fas fa-tags"></i>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#0f172a' }}>
+                    Master Topik &amp; Kode Klasifikasi Surat ({kodeSuratList.length} Topik)
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '2px' }}>
+                    Digunakan otomatis saat mengambil nomor surat: <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', color: '#0369a1', fontWeight: 700 }}>001/YPA/MTs-01.[KODE]/XII/{new Date().getFullYear()}</code>
+                  </div>
+                </div>
+              </div>
+              {isAdmin && (
+                <button type="button" className="btn btn-primary" onClick={handleOpenAddTopik}>
+                  <i className="fas fa-plus"></i> Tambah Topik Baru
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
       <div className={styles.card} style={{ marginTop: activeTab === 'masuk' ? '20px' : '0' }}>
         {loading ? (
@@ -2662,7 +2929,15 @@ export default function PersuratanPage() {
                     <th style={{ textAlign: 'center' }}>Status / Arsip</th>
                     {isAdmin && <th style={{ textAlign: 'center', width: '135px' }}>Aksi</th>}
                   </tr>
-
+                ) : activeTab === 'topik' ? (
+                  <tr>
+                    <th style={{ width: '60px', textAlign: 'center' }}>No</th>
+                    <th style={{ width: '130px', textAlign: 'center' }}>Kode Surat</th>
+                    <th>Nama Topik Surat</th>
+                    <th>Contoh Format Nomor</th>
+                    <th style={{ width: '120px', textAlign: 'center' }}>Dipakai</th>
+                    {isAdmin && <th style={{ textAlign: 'center', width: '145px' }}>Aksi</th>}
+                  </tr>
                 ) : (
                   <tr>
                     <th>Nama Guru</th>
@@ -2826,6 +3101,115 @@ export default function PersuratanPage() {
                       <td colSpan={isAdmin ? 5 : 4} style={{ textAlign: 'center', padding: '40px' }}>
                         <i className="fas fa-inbox" style={{ fontSize: '3rem', color: '#cbd5e1', marginBottom: '16px', display: 'block' }}></i>
                         Tidak ada surat masuk yang ditemukan.
+                      </td>
+                    </tr>
+                  )
+                ) : activeTab === 'topik' ? (
+                  currentTopik.length > 0 ? (
+                    currentTopik.map((item, idx) => {
+                      const usedCount = topikUsageMap[item.topik.toLowerCase()] || 0;
+                      return (
+                        <tr key={item.id}>
+                          <td style={{ textAlign: 'center', fontWeight: 600, color: '#64748b' }}>
+                            {startIndex + idx + 1}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <span style={{
+                              display: 'inline-block',
+                              background: '#e0f2fe',
+                              color: '#0369a1',
+                              border: '1px solid #bae6fd',
+                              padding: '4px 12px',
+                              borderRadius: '8px',
+                              fontWeight: 800,
+                              fontFamily: 'monospace',
+                              fontSize: '0.88rem'
+                            }}>
+                              {item.kode}
+                            </span>
+                          </td>
+                          <td style={{ fontWeight: 700, color: '#0f172a' }}>{item.topik}</td>
+                          <td>
+                            <code style={{
+                              background: '#f8fafc',
+                              border: '1px solid #e2e8f0',
+                              padding: '4px 9px',
+                              borderRadius: '6px',
+                              fontSize: '0.8rem',
+                              color: '#475569'
+                            }}>
+                              001/YPA/MTs-01.{item.kode}/XII/{new Date().getFullYear()}
+                            </code>
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              fontSize: '0.78rem',
+                              fontWeight: 700,
+                              background: usedCount > 0 ? '#ecfdf5' : '#f1f5f9',
+                              color: usedCount > 0 ? '#047857' : '#64748b'
+                            }}>
+                              {usedCount} surat
+                            </span>
+                          </td>
+                          {isAdmin && (
+                            <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', alignItems: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditTopik(item)}
+                                  className="btn"
+                                  style={{
+                                    background: '#fef3c7',
+                                    color: '#b45309',
+                                    border: '1px solid #fde68a',
+                                    padding: '5px 10px',
+                                    fontSize: '0.78rem',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    fontWeight: 600
+                                  }}
+                                  title="Edit Topik & Kode Surat"
+                                >
+                                  <i className="fas fa-edit"></i> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTopik(item)}
+                                  className="btn"
+                                  style={{
+                                    background: '#fee2e2',
+                                    color: '#dc2626',
+                                    border: '1px solid #fecaca',
+                                    padding: '5px 10px',
+                                    fontSize: '0.78rem',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    fontWeight: 600
+                                  }}
+                                  title="Hapus Topik Surat"
+                                >
+                                  <i className="fas fa-trash-alt"></i> Hapus
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={isAdmin ? 6 : 5} style={{ textAlign: 'center', padding: '40px' }}>
+                        <i className="fas fa-tags" style={{ fontSize: '3rem', color: '#cbd5e1', marginBottom: '16px', display: 'block' }}></i>
+                        Tidak ada topik surat yang cocok.
                       </td>
                     </tr>
                   )
