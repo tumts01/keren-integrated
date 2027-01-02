@@ -42,21 +42,59 @@ export default function ModalCetakStrukPos80({
     return (num || 0).toLocaleString('id-ID');
   };
 
+  const formatTanggalDDMMYYYY = (raw?: string, fallback = '-'): string => {
+    const str = String(raw || '').trim();
+    if (!str) return fallback;
+
+    // Jika ISO datetime lengkap (mengandung T), konversi ke WIB (Asia/Jakarta)
+    if (str.includes('T')) {
+      const d = new Date(str);
+      if (!Number.isNaN(d.getTime())) {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+        }).formatToParts(d);
+        const dd = parts.find((p) => p.type === 'day')?.value || '';
+        const mm = parts.find((p) => p.type === 'month')?.value || '';
+        const yyyy = parts.find((p) => p.type === 'year')?.value || '';
+        if (dd && mm && yyyy) return `${dd}/${mm}/${yyyy}`;
+      }
+    }
+
+    // Format YYYY-MM-DD atau YYYY/MM/DD
+    const ymd = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (ymd) {
+      return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}/${ymd[1]}`;
+    }
+
+    // Format DD/MM/YYYY atau DD-MM-YYYY
+    const dmy = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+    if (dmy) {
+      return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+    }
+
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+      const dd = String(parsed.getDate()).padStart(2, '0');
+      const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+      const yyyy = parsed.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    }
+
+    return str;
+  };
+
   const now = new Date();
-  const tglCetak = now.toLocaleDateString('id-ID', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  });
+  const tglCetak = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
   const jamCetak = now.toLocaleTimeString('id-ID', {
     hour: '2-digit',
     minute: '2-digit'
   });
 
   const noStruk = `STRUK-${student.nomorPendaftaran || 'SPMB'}-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const tglBayarFormatted = student.tglBayarDaftarUlang
-    ? (student.tglBayarDaftarUlang.includes('T') ? student.tglBayarDaftarUlang.split('T')[0] : student.tglBayarDaftarUlang)
-    : tglCetak;
+  const tglBayarFormatted = formatTanggalDDMMYYYY(student.tglBayarDaftarUlang, tglCetak);
 
   // Riwayat angsuran/cicilan berkali-kali
   const riwayatList: any[] = Array.isArray(student.riwayatBuktiDaftarUlang) && student.riwayatBuktiDaftarUlang.length > 0
@@ -210,7 +248,7 @@ export default function ModalCetakStrukPos80({
     <div class="bold" style="margin-bottom: 2px; font-size: 10px;">RIWAYAT PEMBAYARAN (${riwayatList.length}x ANGSURAN):</div>
     ${riwayatList.map((r, idx) => `
       <div class="row" style="font-size: 9.5px;">
-        <div class="row-title">#${r.ke || idx + 1} ${r.keterangan || 'Angsuran'} (${r.waktu ? (r.waktu.includes('T') ? r.waktu.split('T')[0] : r.waktu) : '-'})</div>
+        <div class="row-title">#${r.ke || idx + 1} ${r.keterangan || 'Angsuran'} (${formatTanggalDDMMYYYY(r.waktu, '-')})</div>
         <div class="row-value bold">${r.nominal ? 'Rp ' + formatRupiah(Number(r.nominal)) : 'Tervalidasi'}</div>
       </div>
     `).join('')}
@@ -411,7 +449,7 @@ ${student.catatanDaftarUlang ? `Catatan      : ${student.catatanDaftarUlang}\n` 
     if (riwayatList.length > 1) {
       plainText += `----------------------------------------\nRIWAYAT PEMBAYARAN (${riwayatList.length}x):\n`;
       riwayatList.forEach((r, idx) => {
-        plainText += `- #${r.ke || idx + 1} ${r.keterangan || 'Angsuran'}: ${r.nominal ? 'Rp ' + formatRupiah(Number(r.nominal)) : 'Tervalidasi'} (${r.waktu ? (r.waktu.includes('T') ? r.waktu.split('T')[0] : r.waktu) : '-'})\n`;
+        plainText += `- #${r.ke || idx + 1} ${r.keterangan || 'Angsuran'}: ${r.nominal ? 'Rp ' + formatRupiah(Number(r.nominal)) : 'Tervalidasi'} (${formatTanggalDDMMYYYY(r.waktu, '-')})\n`;
       });
     }
 
@@ -844,7 +882,7 @@ Bendahara SPMB: S. Nur Ainy, S.Pd. (+62 852-3666-0862)
                 </div>
                 {riwayatList.map((r, idx) => (
                   <div key={r.id || idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9.5px', marginBottom: '2px' }}>
-                    <span>#{r.ke || idx + 1} {r.keterangan || 'Angsuran'} ({r.waktu ? (r.waktu.includes('T') ? r.waktu.split('T')[0] : r.waktu) : '-'})</span>
+                    <span>#{r.ke || idx + 1} {r.keterangan || 'Angsuran'} ({formatTanggalDDMMYYYY(r.waktu, '-')})</span>
                     <span style={{ fontWeight: 700 }}>{r.nominal ? 'Rp ' + formatRupiah(Number(r.nominal)) : 'Tervalidasi'}</span>
                   </div>
                 ))}
